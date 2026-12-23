@@ -5,7 +5,7 @@
  * A unity build, as firmware/src/melodee.c and tests/hostsim.c are: the engines, voices, mods, the mixer, the
  * sequencer and the generators, with the FM-1's hardware names (fm1_*) given plain stand-ins here, as the host
  * tests give them, and Andamento's panel UI (platform/andamento/and_ui.c, with tracks 5..8, the master bus and the
- * texture engine). No storage or USB yet. main.cpp hands this file one block of CTL samples at a time from libDaisy's
+ * texture engine). No storage yet. main.cpp hands this file one block of CTL samples at a time from libDaisy's
  * audio callback, the panel's inputs as they come, and asks for the screens about 30 times a second. Until the first
  * input from the panel, a short figure plays on track 1, so the board makes sound on day one with nothing wired.
  *
@@ -84,6 +84,8 @@ static void load_end(track_t *t) { (void)t; }
 #include "../../firmware/src/ui_common.c"
 #define AND_SDRAM __attribute__((section(".sdram_bss")))   /* the texture engine's 2 s capture (and_texture.c) */
 #include "../andamento/and_ui.c"                  /* Andamento's panel: the two screens, encoders, keys (and its parts) */
+
+#include "../andamento/and_link.c"                /* .. and over USB MIDI, to the page in the browser */
 
 #include "tessera_core.h"
 
@@ -204,6 +206,45 @@ void tessera_core_testcard(uint8_t *buf)        /* the bring-up card (and_testca
     ssd1322_frame(buf);
     ssd1322_on(1);
 }
+
+/* USB: the packets in (and_link_byte takes the page's SysEx, the core's own parser everything else), the page's inputs to
+ * the panel's calls above, and its screens and lights out */
+_Static_assert(TESSERA_USB_BYTES >= (AL_MSG_MAX + 2u) / 3u * 4u, "tessera_core.h: a message as USB packets");
+static void and_link_input(uint32_t kind, int32_t a, int32_t b)
+{
+    switch (kind) {
+    case AL_ENC: tessera_core_enc((uint32_t)a, b); break;
+    case AL_PUSH: tessera_core_enc_push((uint32_t)a); break;
+    case AL_DATA: tessera_core_data(a); break;
+    case AL_DATA_PUSH: tessera_core_data_push((uint32_t)a); break;
+    case AL_BUTTON: tessera_core_button((uint32_t)a, (uint32_t)b); break;
+    case AL_KEY: tessera_core_key((uint32_t)a, (uint32_t)b); break;
+    default: tessera_core_volume((uint32_t)a); break;
+    }
+}
+void tessera_core_usb_in(const uint8_t *p, uint32_t n)
+{
+    uint32_t i, k;
+    for (i = 0; i + 4u <= n; i += 4u, p += 4) {
+        uint32_t cin = p[0] & 15u, len = cin == 4u || cin == 7u ? 3u : cin == 6u ? 2u : cin == 5u || cin == 15u ? 1u : 0u;
+        if (len && (cin != 15u || p[1] < 0xF8u))
+            for (k = 0; k < len; k++)
+                and_link_byte(p[1u + k]);
+        else {
+            if ((p[1] & 0xF0u) == 0x90u && p[3])
+                daisy_input();                   /* (a note played: the start-up figure ends) */
+            midi_in_event((uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24);
+        }
+    }
+}
+uint32_t tessera_core_usb_next(uint8_t *p)
+{
+    uint8_t m[AL_MSG_MAX];
+    uint32_t n = and_link_next(m);
+    return n ? and_link_packets(m, n, p) : 0u;
+}
+void tessera_core_panel_poll(void) { and_link_poll(); }
+void tessera_core_load_set(uint32_t avg, uint32_t peak) { and_link_load(avg, peak); }
 
 /* the lights and the tracks' outputs (and_out.c), for main.cpp to send on */
 uint32_t tessera_core_led_buttons(void) { return and_led_buttons(); }
