@@ -1,6 +1,7 @@
 <!-- SPDX-License-Identifier: GPL-3.0-only
      Andamento's virtual prototype: the panel (Octatrack-style, as the mockups) around Tessera's core at 48 kHz.
-     web/andamento/build.sh puts the worklet and the wasm into this page (@WORKLET@, @WASM@). It is written as a page
+     web/andamento/build.sh puts the worklet and the wasm into this page (@WORKLET@, @WASM@) and
+     seed.js (@SEED@), the other end of a Daisy Seed on USB: DAISY SEED makes this panel the Seed's. It is written as a page
      body (it also publishes as is); build.sh puts the document around it for a plain server. -->
 <title>Andamento prototype</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -23,6 +24,9 @@ h1 { font-size: 20px; margin: 0 0 4px; font-weight: 650; }
 .sub { color: var(--muted); margin: 0 0 16px; }
 .bar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 0 0 14px; }
 .bar button { font: inherit; padding: 6px 12px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: var(--text); cursor: pointer; }
+.bar button:disabled { opacity: .45; cursor: default; }
+.bar label { color: var(--muted); font-size: 13px; }
+.bar [hidden] { display: none; }
 .bar button:hover { border-color: var(--muted); }
 .bar .status { color: var(--muted); font-size: 13px; margin-left: auto; }
 
@@ -65,6 +69,7 @@ h1 { font-size: 20px; margin: 0 0 4px; font-weight: 650; }
 .key.down { box-shadow: 0 .08cqw 0 #8f8c86, 0 0 2cqw rgba(255,240,210,.35); }
 .key .k { position: absolute; right: .6cqw; bottom: .5cqw; font: 600 1cqw/1 "Barlow Condensed", sans-serif; color: #a5a198; }
 .start { position: absolute; inset: 0; z-index: 5; display: grid; place-items: center; background: rgba(0,0,0,.55); border-radius: 2.2cqw; cursor: pointer; }
+.start[hidden] { display: none; }
 .start span { background: var(--ink); color: #111; font: 700 2cqw/1 system-ui, sans-serif; padding: 1.6cqw 3cqw; border-radius: 1cqw; }
 .jacks { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px; margin-top: 14px; }
 .jack { display: grid; grid-template-columns: auto 1fr auto; align-items: center; gap: 4px 10px; padding: 8px 12px;
@@ -92,6 +97,10 @@ kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); 
     <button id="handBtn" title="Swap the encoders with the buttons, and the two screens' pictures">Left-handed</button>
     <button id="midiBtn" title="Tracks 5 to 8 send MIDI on channels 5 to 8 (each track's CHAN)">MIDI out…</button>
     <select id="midiOut" hidden aria-label="MIDI output"></select>
+    <button id="seedBtn" title="Play Andamento on a Daisy Seed plugged into this computer: this panel becomes its panel">Daisy Seed…</button>
+    <label id="kbBox" hidden>Keyboard in <select id="kbIn" aria-label="MIDI keyboard for the Seed"></select>
+      <select id="kbTrack" aria-label="The keyboard plays" title="AS SENT: MIDI channels 1 to 4 play tracks 1 to 4">
+        <option value="">as sent</option><option value="0">track 1</option><option value="1">track 2</option><option value="2">track 3</option><option value="3">track 4</option></select></label>
     <span class="status" id="status">Click the panel to start the sound.</span>
   </div>
   <div class="wrap"><div class="panel" id="panel">
@@ -125,6 +134,11 @@ kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); 
       <p>Pick one with <kbd>←</kbd> <kbd>→</kbd> or FUNC + key 5 to 8. GEN sets its generator, SEED, DIV, OCT and GATE; SOUND becomes OUT: CHAN, VEL, DEPTH, MUTE and its CV and gate. The keys play its line out while held. <b>MIDI out…</b> sends it to a synth over Web MIDI (Chrome or Edge; Firefox asks for an add-on).</p>
     </div>
     <div>
+      <h2>A Daisy Seed</h2>
+      <p><b>Daisy Seed…</b> connects this page to a Seed running Andamento's firmware, over its own USB plug (Chrome or Edge). The panel is then the Seed's: it draws both screens and does the playing, and the sound comes out of the Seed, not this computer. The status line shows how hard its processor works.</p>
+      <p><b>Keyboard in</b> passes a MIDI keyboard on to the Seed; <b>MIDI out…</b> passes its tracks 5 to 8 on to your other gear. Only one program at a time can usually hold a MIDI port on Windows, so close a DAW that has the Seed open; without this page the DAW can use the Seed directly.</p>
+    </div>
+    <div>
       <h2>Buttons</h2>
       <p>A page button opens that page; pressed again it goes to its second page (or <kbd>↑</kbd> <kbd>↓</kbd>).</p>
       <p><kbd>←</kbd> <kbd>→</kbd> choose the track; FUNC held with key 1 to 8 picks one directly. PLAY restarts while playing.</p>
@@ -145,12 +159,14 @@ kbd { font: 12px ui-monospace, Menlo, monospace; border: 1px solid var(--line); 
 <script id="wasm-src" type="application/octet-stream">@WASM@</script>
 <script>
 "use strict";
+@SEED@
 const panel = document.getElementById("panel"), statusEl = document.getElementById("status");
 // button ids as platform/andamento/and_ui.c's AB_* enum
 const AB = { GEN: 0, SOUND: 1, MOD: 2, FX: 3, PIECE: 4, MIX: 5, FUNC: 6, NO: 7, YES: 8, UP: 9, DOWN: 10, LEFT: 11,
              RIGHT: 12, REC: 13, PLAY: 14, STOP: 15 };
-let node = null, playing = 0, booting = false;
-const send = (m) => { if (node) node.port.postMessage(m); };
+let node = null, audio = null, playing = 0, booting = false;
+let seed = null;                                 // a Daisy Seed on USB, once it has answered: then the panel is its own
+const send = (m) => { if (seed) seedSend(seedEncode(m)); else if (node) node.port.postMessage(m); };
 
 // ---- building the panel (positions in % of the panel, from the mockup's 210 x 125 mm) ----
 function el(cls, x, y, parent = panel) {
@@ -347,9 +363,9 @@ function midiList() {
   const keep = midiSel.options.length ? midiSel.value : store.get("andamento.midi");
   midiSel.textContent = "";
   midiSel.add(new Option("MIDI off", ""));
-  for (const o of midiAccess.outputs.values()) midiSel.add(new Option(o.name, o.id));
+  for (const o of midiAccess.outputs.values()) if (!isSeed(o)) midiSel.add(new Option(o.name, o.id));
   midiSel.value = keep !== null && [...midiSel.options].some((o) => o.value === keep) ? keep
-                : (midiSel.options[1] ? midiSel.options[1].value : "");
+                : (midiSel.options[1] && !seed ? midiSel.options[1].value : "");   // (a Seed's: only when chosen)
   midiPick();
 }
 function midiPick() {
@@ -360,11 +376,11 @@ function midiPick() {
   midiBtn.textContent = midiPort ? "MIDI: on" : "MIDI out…";
 }
 midiBtn.addEventListener("click", async () => {
-  if (midiAccess) { midiSel.focus(); return; }
+  if (midiAccess) { if (midiSel.hidden) { midiSel.hidden = false; midiList(); } midiSel.focus(); return; }
   if (!navigator.requestMIDIAccess) { statusEl.textContent = "This browser has no Web MIDI (try Chrome or Edge)."; return; }
   try {
     midiAccess = await navigator.requestMIDIAccess();
-    midiAccess.onstatechange = midiList;
+    midiAccess.onstatechange = midiChange;
     midiSel.hidden = false;
     midiList();
     if (!midiAccess.outputs.size) statusEl.textContent = "No MIDI outputs found: connect an interface and they appear here.";
@@ -382,6 +398,154 @@ function onMidi(bytes) {
   }
 }
 
+// ---- a Daisy Seed on USB (seed.js; the firmware's end: platform/andamento/and_link.c). The Seed is a MIDI device: the
+// panel goes over it as SysEx, its tracks 5..8 and a keyboard's notes as plain MIDI. A HELLO a second keeps the Seed
+// sending; INFO is its answer. Once connected it stays wanted: a Seed that was reset or flashed comes back by itself ----
+const seedBtn = document.getElementById("seedBtn"), startEl = document.getElementById("start");
+const kbBox = document.getElementById("kbBox"), kbIn = document.getElementById("kbIn"), kbTrack = document.getElementById("kbTrack");
+let seedWant = false, seedTry = null;             // (seedTry: a link that has not answered yet)
+function isSeed(port) { return /daisy|andamento/i.test(port.name || ""); }
+function midiChange() { midiList(); if (seedWant) seedPorts(); }
+function seedSend(bytes) {
+  const s = seed || seedTry;
+  if (!s || !bytes) return;
+  try { s.out.send(bytes); } catch (e) { /* (unplugged: statechange follows) */ }
+}
+function demos(on) {
+  for (const id of ["demoA", "demoB"]) {
+    const b = document.getElementById(id);
+    b.disabled = !on; b.title = on ? "" : "In this page's own engine only: the Seed can't load projects yet";
+  }
+}
+async function seedPorts() {                      // the Seed's two ports, found again after every change
+  const s = seed || seedTry, there = (p) => p && p.state === "connected";
+  if (s && there(s.in) && there(s.out)) { if (seed) kbList(); return; }
+  if (s) seedDrop("The Seed is gone: waiting for it to come back…");
+  const find = (m) => [...m.values()].find((p) => isSeed(p) && there(p));
+  const i = find(midiAccess.inputs), o = find(midiAccess.outputs);
+  if (!i || !o) { if (!s) statusEl.textContent = "No Daisy Seed found: plug it in, with Andamento's firmware on it. Waiting for it…"; return; }
+  const t = seedTry = { in: i, out: o, panel: seedPanel(), heard: 0, since: Date.now(), timer: 0, drawn: true };
+  try { await i.open(); await o.open(); } catch (e) {
+    if (seedTry === t) seedTry = null;
+    statusEl.textContent = "The Seed's MIDI port is in use by another program (a DAW?): close it there, then press Daisy Seed again.";
+    seedStop(); return;
+  }
+  if (seedTry !== t) return;
+  i.onmidimessage = (e) => seedHear(t, e.data);
+  statusEl.textContent = "Asking the Seed…";
+  t.timer = setInterval(() => seedBeat(t), 1000);
+  seedSend(seedHello(true));
+}
+function seedBeat(t) {
+  const quiet = Date.now() - (t.heard || t.since) > 3500;
+  if (quiet) statusEl.textContent = seed ? "The Seed has stopped answering: press its RESET button, or unplug it and plug it in again."
+                                         : "A Daisy is there but doesn't answer: is Andamento's firmware on it?";
+  seedSend(seedHello(quiet));
+}
+function seedHear(t, b) {
+  if (b[0] !== 0xF0) { if (seed === t && b.length === 3 && b[0] < 0xF0) onMidi(b); return; }
+  const what = t.panel.feed(b);
+  if (!what) return;
+  t.heard = Date.now();
+  if (what === "info" && seedTry === t) {
+    if (t.panel.version !== 1) { statusEl.textContent = "The Seed's firmware and this page are of different versions: use the two from the same build."; seedStop(true); return; }
+    seedLive(t);
+  }
+  if (seed === t && t.drawn) { t.drawn = false; requestAnimationFrame(() => { t.drawn = true; if (seed === t) seedShow(t.panel); }); }
+}
+function seedShow(p) {
+  onFrame(p);
+  if (Date.now() - seed.heard < 3000)
+    statusEl.textContent = `Daisy Seed: ${p.voices} voice${p.voices === 1 ? "" : "s"}, processor ${p.load} % (peak ${p.peak} %). The sound comes out of the Seed.`;
+}
+function seedLive(t) {
+  seed = t; seedTry = null;
+  if (audio) audio.suspend();
+  startEl.hidden = true;
+  seedBtn.textContent = "Leave the Daisy Seed";
+  demos(false);
+  send({ type: "volume", value: volume });
+  midiSel.hidden = false; kbBox.hidden = false;
+  midiList(); kbList();
+}
+function seedDrop(why) {                          // the link down (unplugged, or left): the page's own engine again
+  const s = seed || seedTry;
+  if (!s) return;
+  kbOff();
+  seedSend(seedBye());
+  clearInterval(s.timer);
+  s.in.onmidimessage = null;
+  const was = seed === s;
+  seed = seedTry = null;
+  if (was) {
+    for (const [k] of midiHeld) if (midiPort) midiPort.send([0x80 | (k >> 8), k & 127, 0]);
+    midiHeld.clear();
+    kbBox.hidden = true;
+    demos(true);
+    if (audio && node) { audio.resume(); node.port.postMessage({ type: "volume", value: volume }); } else startEl.hidden = false;
+  }
+  if (why) statusEl.textContent = why;
+}
+function seedStop(quiet) {
+  seedWant = false;
+  const s = seed || seedTry;
+  seedDrop(quiet ? "" : s && (node ? "Back on this page's own engine." : "Click the panel to start the sound."));
+  if (s) { s.in.close(); s.out.close(); }        // (the ports free for a DAW)
+  seedBtn.textContent = "Daisy Seed…";
+}
+seedBtn.addEventListener("click", async () => {
+  if (seedWant) { seedStop(); return; }
+  if (!navigator.requestMIDIAccess) { statusEl.textContent = "This browser has no Web MIDI (use Chrome or Edge)."; return; }
+  try { midiAccess = await navigator.requestMIDIAccess({ sysex: true }); } catch (err) {
+    statusEl.textContent = "MIDI not allowed here: " + (err && err.message || err) + " (open the standalone page in Chrome or Edge, and allow MIDI when it asks).";
+    return;
+  }
+  midiAccess.onstatechange = midiChange;
+  seedWant = true;
+  seedBtn.textContent = "Cancel";
+  seedPorts();
+});
+addEventListener("pagehide", () => { if (seed) { kbOff(); seedSend(seedBye()); } });
+document.addEventListener("visibilitychange", () => { if (seed && !document.hidden) seedSend(seedHello(true)); });   // (a hidden page's timers slow down)
+
+// a MIDI keyboard, passed on to the Seed: on its own channel, or all of it to one track
+let kbPort = null;
+const kbHeld = new Map();                         // (the keys down: as pressed -> as sent)
+function kbOff() {
+  if (kbPort) kbPort.onmidimessage = null;
+  kbPort = null;
+  for (const v of kbHeld.values()) seedSend([0x80 | (v >> 8), v & 127, 0]);
+  kbHeld.clear();
+}
+function kbList() {
+  const keep = kbIn.options.length ? kbIn.value : store.get("andamento.keyboard") || "";
+  kbIn.textContent = "";
+  kbIn.add(new Option("off", ""));
+  for (const i of midiAccess.inputs.values()) if (!isSeed(i)) kbIn.add(new Option(i.name, i.id));
+  kbIn.value = [...kbIn.options].some((o) => o.value === keep) ? keep : "";
+  kbPick();
+}
+function kbPick() {
+  const p = kbIn.value ? midiAccess.inputs.get(kbIn.value) || null : null;
+  if (p === kbPort) return;
+  kbOff();
+  kbPort = p;
+  if (p) p.onmidimessage = (e) => kbHear(e.data);
+}
+function kbHear(b) {
+  const st = b[0], hi = st & 0xF0;
+  if (!seed || hi === 0xF0 && st !== 0xF2 && st !== 0xF8 && st !== 0xFA && st !== 0xFB && st !== 0xFC) return;   // (notes, controls, the clock)
+  if (hi === 0xF0) { seedSend(b); return; }
+  let ch = kbTrack.value === "" ? st & 15 : +kbTrack.value;
+  if (hi === 0x90 || hi === 0x80) {
+    const k = (st & 15) << 8 | b[1];
+    if (kbHeld.has(k)) { const v = kbHeld.get(k); kbHeld.delete(k); if (hi === 0x80 || !b[2]) ch = v >> 8; else seedSend([0x80 | v >> 8, v & 127, 0]); }
+    if (hi === 0x90 && b[2]) kbHeld.set(k, ch << 8 | b[1]);
+  }
+  seedSend([hi | ch, ...b.slice(1)]);
+}
+kbIn.addEventListener("change", () => { store.set("andamento.keyboard", kbIn.value); kbPick(); });
+
 // ---- the engine: an AudioWorklet, or (where a worklet can't load) the same work on this thread ----
 function wasmBytes() {
   const s = atob(document.getElementById("wasm-src").textContent.trim());
@@ -398,6 +562,7 @@ async function startWorklet(ac) {
       const m = e.data;
       if (m.type === "ready") resolve();
       else if (m.type === "error") reject(new Error(m.message));
+      else if (seed) return;                       // (asleep: the panel is the Seed's)
       else if (m.type === "frame") onFrame(m);
       else if (m.type === "midi") onMidi(m.midi);
     };
@@ -423,9 +588,9 @@ async function startMainThread(ac) {         // fallback: a ScriptProcessorNode 
   sp.connect(ac.destination);
   sp.addEventListener("audioprocess", () => {
     const nm = ex.web_midi_take();
-    if (nm) onMidi(new Uint8Array(ex.memory.buffer, ex.web_midi_buf(), nm * 3).slice());
+    if (nm && !seed) onMidi(new Uint8Array(ex.memory.buffer, ex.web_midi_buf(), nm * 3).slice());
   });
-  setInterval(() => onFrame({ fb: new Uint8Array(ex.memory.buffer, ex.web_screen(), 8192).slice(),
+  setInterval(() => seed || onFrame({ fb: new Uint8Array(ex.memory.buffer, ex.web_screen(), 8192).slice(),
                               dials: new Uint8Array(ex.memory.buffer, ex.web_dials(), 8192).slice(), buttons: ex.web_led_buttons(),
                               keys: new Uint8Array(ex.memory.buffer, ex.web_led_keys(), 48), playing: ex.web_playing(),
                               cv: [0, 1, 2, 3].map((i) => ex.web_cv(i)), gate: [0, 1, 2, 3].map((i) => ex.web_gate(i)) }), 33);
@@ -441,11 +606,11 @@ async function startMainThread(ac) {         // fallback: a ScriptProcessorNode 
   } } };
 }
 async function boot() {
-  if (node || booting) return;
+  if (node || booting || seed) return;
   booting = true;
   statusEl.textContent = "Starting…";
   try {
-    const ac = new AudioContext({ sampleRate: 48000, latencyHint: "interactive" });
+    const ac = audio = new AudioContext({ sampleRate: 48000, latencyHint: "interactive" });
     let how = "worklet";
     try {
       node = await startWorklet(ac);
@@ -456,7 +621,8 @@ async function boot() {
       node = await startMainThread(ac);
     }
     await ac.resume();
-    document.getElementById("start").remove();
+    if (seed) { ac.suspend(); return; }          // (a Seed answered meanwhile)
+    document.getElementById("start").hidden = true;
     statusEl.textContent = `Running at ${ac.sampleRate} Hz (${how}). Press PLAY or a demo.`;
     window.andamento = { send, ac };
   } catch (err) {
@@ -464,7 +630,7 @@ async function boot() {
     booting = false;
   }
 }
-document.getElementById("start").addEventListener("click", boot);
+startEl.addEventListener("click", boot);
 document.getElementById("demoA").addEventListener("click", async () => { await boot(); send({ type: "demo", slot: 0 }); });
 document.getElementById("demoB").addEventListener("click", async () => { await boot(); send({ type: "demo", slot: 1 }); });
 

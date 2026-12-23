@@ -11,7 +11,7 @@
  *                   4 DATA n            n detents + 64          5 DATA PUSH down
  *                   6 BUTTON b down     7 KEY k down            8 VOLUME high low   (0..1023)
  *                   9 BYE
- *   from the Seed  65 INFO              the protocol's version, the number of tracks
+ *   from the Seed  65 INFO              the protocol's version, the number of tracks: each HELLO's answer
  *                  66 TILES screen ..   the parts of a screen that changed: a tile's number (8 x 8 pixels, 16 a row),
  *                                       then its 64 pixels as runs, a byte each: (length - 1) << 4 | level
  *                  67 STATUS            playing; the buttons' lights, 3 x 7 bits; the load in %, average, peak; voices
@@ -100,8 +100,8 @@ static void al_take(const uint8_t *m, uint32_t n)
         return;
     if (k == AL_HELLO) {
         if (!al.on || a)
-            memset(al.dirty, 1, sizeof al.dirty), al.info = 1, al.status[0] = al.keys[0] = 0xFF;
-        al.on = 1;
+            memset(al.dirty, 1, sizeof al.dirty), al.status[0] = al.keys[0] = 0xFF;
+        al.on = al.info = 1;                     /* (INFO: each HELLO's answer, so the page knows the Seed is there) */
         al.hello_ms = fm1_ms;
         return;
     }

@@ -40,18 +40,22 @@ for f in $(sh platform/daisy/plaits_sources.sh); do
 done
 # as web/sim/build.sh: no fused multiply-adds, a 1 MiB stack, no file system; the device's engine set (with MACRO, as
 # platform/daisy builds it); no screen reader (Andamento's UI does not speak yet)
+# (the stack option's older name, for an emcc before 3.1.27)
+STACK=STACK_SIZE
+case $(emcc -dumpversion) in 1.*|2.*|3.0.*|3.1.[0-9]|3.1.1[0-9]|3.1.2[0-6]) STACK=TOTAL_STACK;; esac
 emcc -O2 -ffp-contract=off -w -DMELODEE_USB_AUDIO=1 -DMELODEE_ACCESS=0 -DMELODEE_LOOK=1 -DMELODEE_FM6=1 -DMELODEE_PHYS=1 \
     -DMELODEE_PLAITS=1 "-DMELODEE_VERSION=\"andamento web\"" -I"$GEN" -Ifirmware/src -Itests \
     -c web/andamento/sim.c -o "$OUT/sim.o"
-em++ -O2 --no-entry -sSTANDALONE_WASM -sSTACK_SIZE=1048576 -sINITIAL_MEMORY=33554432 -sFILESYSTEM=0 \
+em++ -O2 --no-entry -sSTANDALONE_WASM -s$STACK=1048576 -sINITIAL_MEMORY=33554432 -sFILESYSTEM=0 \
     -o "$OUT/andamento.wasm" "$OUT/sim.o" $MI_OBJS
-# the page: index.html with the worklet and the wasm (base64) put in
+# the page: index.html with the worklet, seed.js (a Daisy Seed on USB) and the wasm (base64) put in
 python3 - "$OUT" <<'PY'
 import base64, sys
 from pathlib import Path
 out = Path(sys.argv[1])
 page = Path("web/andamento/index.html").read_text()
 page = page.replace("@WORKLET@", Path("web/andamento/worklet.js").read_text().replace("</script", "<\\/script"))
+page = page.replace("@SEED@", Path("web/andamento/seed.js").read_text().replace("</script", "<\\/script"))
 page = page.replace("@WASM@", base64.b64encode((out / "andamento.wasm").read_bytes()).decode())
 (out / "andamento.html").write_text(page)          # (the body alone: what gets published)
 (out / "index.html").write_text('<!doctype html>\n<html lang="en">\n<head>\n<meta charset="utf-8">\n'
