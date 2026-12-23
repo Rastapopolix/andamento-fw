@@ -48,15 +48,20 @@ static void fm1_wdt_feed(void) {}
 static uint32_t daisy_irq_depth, daisy_irq_primask;
 static inline __attribute__((always_inline)) void daisy_irq_off(void)
 {
-    uint32_t pm;
+    uint32_t pm = 0;
+#ifdef __arm__                                   /* (not in tests/daisy_core_test.c, on the PC) */
     __asm__ volatile("mrs %0, primask\n\tcpsid i" : "=r"(pm) :: "memory");
+#endif
     if (!daisy_irq_depth++)
         daisy_irq_primask = pm;
 }
 static inline __attribute__((always_inline)) void daisy_irq_on(void)
 {
-    if (daisy_irq_depth && !--daisy_irq_depth && !daisy_irq_primask)
+    if (daisy_irq_depth && !--daisy_irq_depth && !daisy_irq_primask) {
+#ifdef __arm__
         __asm__ volatile("cpsie i" ::: "memory");
+#endif
+    }
 }
 #define TESS_IRQ_OFF() daisy_irq_off()
 #define TESS_IRQ_ON() daisy_irq_on()
@@ -125,6 +130,7 @@ void tessera_core_init(void)
     song.master_q12 = 4096;
     and_out_init();                              /* the tracks' outputs, tracks 5..8's start (and_out.c) */
     and_texture_init();                          /* the texture engine (and_texture.c) */
+    andp_defaults();                             /* the instrument at power-on: every track's sound, scale and sends */
     daisy_frame = 0;
     daisy_demo = 1;
 }

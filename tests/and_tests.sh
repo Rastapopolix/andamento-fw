@@ -19,6 +19,7 @@
 #   and_project   the project file: round trip, unknowns skipped, refusals, the golden tests/fixtures/andp_v1.and
 #   and_voice     the shared voice stage (firmware/src/vstage.c): filter types, CUT, RES, ENV, KEY, DRIVE, VEL
 #   and_link      the panel over USB MIDI, both ends: and_link.c, and the page's seed.js (needs Node)
+#   daisy_core    the Seed's own core with its own flags, played over USB: every track's sound, tracks 5..8 out
 #   The screens' PNGs go to build/oled (tests/oled_render.py).
 # CORE at 48 kHz (firmware/src with the tables made at MELODEE_FS=48000, as platform/daisy/Makefile makes them):
 #   regress       golden renders (every engine x preset, voice modes, FX, a 4-track mix) against tests/golden_48k.txt,
@@ -43,7 +44,7 @@ PARALLEL=${PARALLEL:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}
 QUIET=1
 PIL=0; python3 -c "import PIL" 2>/dev/null && PIL=1
 
-JOBS="oled_render and_keys and_home and_out and_ui and_pics and_master and_texture and_macro and_project and_voice and_link
+JOBS="oled_render and_keys and_home and_out and_ui and_pics and_master and_texture and_macro and_project and_voice and_link daisy_core
     regress fs_test gen_test chain_test entries_test planner_test split_test recipes_test
     pid_test cord_test help_pack_test tables_test mod_test mod_spread_test fm6_test drum_test chord_test"
 WANT=
@@ -105,6 +106,8 @@ job_and_voice() { echo "== Andamento voice stage (vstage.c): FILTER LP LP4 BP HP
 job_and_link() { echo "== Andamento panel over USB MIDI: the screens, lights and inputs there and back, a page gone, garbage, notes in"
     build and_link and_link_test -O1 $AND && { "$OUT/and_link" "$OUT/link.bin" || fail "and_link"; }
     if command -v node > /dev/null; then node tests/and_link_test.mjs "$OUT/link.bin" || fail "tests/and_link_test.mjs"; else echo "(no Node: the page's end not tested)"; fi; }
+job_daisy_core() { echo "== the Seed's core on the PC: the figure, tracks 1..4 from the page's keys and MIDI, tracks 5..8 out"
+    build daisy_core daisy_core_test -O1 -w -Ibuild/andamento/gen -Ifirmware/src -Iplatform/daisy -DMELODEE_USB_HOST=0 -DMELODEE_USB_AUDIO=0 -DMELODEE_ACCESS=0 -DMELODEE_LOOK=1 -DMELODEE_FM6=1 -DMELODEE_PHYS=1 && { "$OUT/daisy_core" || fail "daisy_core"; }; }
 job_and_master() { echo "== Andamento master bus: MIX 0 bit-identical, bypass, compressor, release, makeup, tilt, determinism"
     build and_master and_master_test -O1 $AND && { "$OUT/and_master" || fail "and_master"; }; }
 job_and_texture() { echo "== Andamento texture engine: MIX 0 bit-identical, capture, FREEZE, DENS, AT_GRAINS bound, determinism"
