@@ -63,6 +63,8 @@ the first build did) also keeps its `noinline` and `always_inline`, which the co
 In the browser (Chrome or Edge), with https://flash.daisy.audio:
 
 1. Once: put the Daisy bootloader on the Seed (hold BOOT, tap RESET, release BOOT; connect; flash the bootloader).
+   Choose version **v6.4**, not v5.4, which the page offers first (2026-12-24): with a bootloader older than v6,
+   libDaisy skips part of the board's set-up (the clocks, the LED, the SDRAM).
 2. Tap RESET, and press BOOT while the LED pulses: the bootloader now waits. Connect again, choose
    `tessera_daisy.bin` as a file, flash.
 3. The LED blinks slowly once it runs; the figure plays on the audio outputs.

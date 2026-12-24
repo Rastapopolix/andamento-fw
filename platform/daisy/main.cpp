@@ -19,6 +19,10 @@
 using namespace daisy;
 
 static DaisySeed hw;
+// The Seed's own LED (PC7), set up here and not through hw.SetLed: with a Daisy bootloader older than v6 (the web
+// programmer still offers v5.4 first) hw.Init leaves its LED out, and SetLed then writes through a null pointer. On this
+// chip that is address 0, ITCM, where the audio code lives.
+static GPIO led;
 static CpuLoadMeter load;               // the audio callback's share of the time: the first number to measure
 // Its peak over the last second, 0..1, where a debugger (SWD) can watch it; also sent to the page in the browser
 // once a second (load_report). Above about 0.8, a voice or an effect too many will soon click
@@ -193,6 +197,7 @@ int main(void)
 {
     tessera_memory_init();               // first: ITCM and DTCM, before any of Tessera's code runs
     hw.Init(true);                       // true: the CPU at its full 480 MHz
+    led.Init(Pin(PORTC, 7), GPIO::Mode::OUTPUT);
     sdram_clear();                       // (the texture engine's capture lives there: and_texture.c)
     usb_start();
     hw.SetAudioBlockSize(TESSERA_CORE_BLOCK);
@@ -227,6 +232,6 @@ int main(void)
             load_report();
         }
         usb_send(now);
-        hw.SetLed((now / 500u) & 1u);    // alive: a slow blink
+        led.Write((now / 500u) & 1u);    // alive: a slow blink
     }
 }
