@@ -7,9 +7,9 @@
 // runs but stays silent says so. The Seed is a USB MIDI device: notes in, tracks 5..8 out, and the whole panel to and
 // from the page in the browser (platform/andamento/and_link.c, web/andamento), so it plays with no parts on it.
 //
-// What is left for the board, each marked "the board:" below: the screens' SPI and chip-selects, the panel scan
-// (74HC165s), MIDI in and out on the UART, the CV DAC and the gate pins. Until then each does nothing, and the
-// build checks that everything else compiles and fits.
+// The parts on the pins below can be added one at a time: a part that isn't there reads as idle or hears nothing, so
+// the same firmware runs on a bare Seed and on the full panel. None of it has run on a board yet (2026-12-25).
+// Left for later: the CV DAC (its part isn't chosen), the lights' driver, projects on the SD card.
 // Where things live (tessera_daisy.lds): the audio path's code in ITCM, its tables and state in DTCM, the rest
 // of the data in the AXI SRAM, DMA buffers in RAM_D2_DMA, long buffers (later) in the SDRAM.
 #include "daisy_seed.h"
@@ -24,29 +24,110 @@ static CpuLoadMeter load;               // the audio callback's share of the tim
 // once a second (load_report). Above about 0.8, a voice or an effect too many will soon click
 volatile float tessera_core_load;
 
-// The screen: the yellow NHD-2.7-12864WDY3-M (SSD1322) in 4-wire SPI. tessera_core.c draws and packs a frame; these
-// two calls are all it needs from the board. Its packed frame lives in memory the SPI's DMA can read (not cached).
-// Left for the board (DAISY_PORT.md task 5): SPI1 with SCK on D8 (pin 9), MOSI on D10 (pin 11), CS on D7 (pin 8),
-// at most 10 MHz, mode 0; DC and RESET on two free GPIO, chosen when it is wired. RESET low for at least 2 us, then
-// a wait before tessera_core_screen_init. Until then the calls do nothing, and the build checks the rest compiles.
-// Two screens share the bus, each with its own chip-select (screen_select): one buffer serves both, sent in turn,
-// so with DMA the second frame waits for the first to finish (RAM_D2_DMA has room for one, not two).
+// The pins (tessera-notes andamento/BREADBOARD.md has the wiring). Kept free: D1..D6 the SD card, D11 / D12 I2C (ii),
+// D22 / D23 the Seed's own DACs, D29 / D30 a second USB, D16 the CV input, D24 the gate input
+static constexpr Pin PIN_SCR_SCK = seed::D8, PIN_SCR_MOSI = seed::D10;   // SPI1, both screens
+static constexpr Pin PIN_SCR_DC = seed::D9, PIN_SCR_RST = seed::D0;      // .. shared too
+static constexpr Pin PIN_SCR_CS_PAGE = seed::D7, PIN_SCR_CS_DIAL = seed::D28;
+static constexpr Pin PIN_SR_LOAD = seed::D25, PIN_SR_CLK = seed::D26, PIN_SR_DATA = seed::D27;   // the 74HC165s
+static constexpr Pin PIN_MIDI_TX = seed::D13, PIN_MIDI_RX = seed::D14;   // USART1
+static constexpr Pin PIN_GATE[4] = {seed::D18, seed::D19, seed::D20, seed::D21};   // tracks 5..8, 3.3 V
+#ifndef BOARD_VOL
+#define BOARD_VOL 0                      // 1: a VOL pot is wired to A0 (make BOARD_VOL=1). An open ADC pin wanders, so
+#endif                                   // without one the volume stays the page's
+
+// The screens: the yellow NHD-2.7-12864WDY3 (SSD1322) in 4-wire SPI, mode 0. tessera_core.c draws and packs a frame;
+// and_spi_cmd and and_spi_data are all it needs from the board. One packed frame, in memory the SPI's DMA can read (not
+// cached), serves both screens in turn. The clock: SPI1 runs from PLL2 P at 25 MHz, / 4 = 6.25 MHz (the SSD1322 takes
+// 10; breadboard wires like less), so a frame takes 10.5 ms and both fit in the 33 ms between draws. The frame goes by
+// DMA and the main loop carries on; whoever talks to the screens next waits for it (screen_wait).
 static uint8_t DMA_BUFFER_MEM_SECTION screen_buf[TESSERA_SCREEN_BYTES];
+static SpiHandle scr_spi;
+static GPIO scr_dc, scr_rst, scr_cs[2];
+static volatile bool scr_busy;           // a frame is on its way
+
+static void screen_sent(void *, SpiHandle::Result) { scr_busy = false; }
+
+static void screen_wait(void)            // never for good: a transfer that doesn't end must not stop the instrument
+{
+    for (uint32_t t = System::GetNow(); scr_busy && System::GetNow() - t < 50u;) {}
+    scr_busy = false;
+}
 
 static void screen_select(uint32_t screen)
 {
-    (void)screen;                        // the board: the page screen's CS low (D7), or the dial screen's (a free GPIO)
+    screen_wait();                       // (the last frame's chip-select stays low until its last bit is out)
+    scr_cs[TESSERA_SCREEN_PAGE].Write(screen != TESSERA_SCREEN_PAGE);
+    scr_cs[TESSERA_SCREEN_DIAL].Write(screen != TESSERA_SCREEN_DIAL);
 }
 
 extern "C" void and_spi_cmd(uint8_t c)
 {
-    (void)c;                             // the board: DC low, the byte out on SPI1
+    screen_wait();
+    scr_dc.Write(false);
+    scr_spi.BlockingTransmit(&c, 1, 10);
 }
 
 extern "C" void and_spi_data(const uint8_t *p, uint32_t n)
 {
-    (void)p;                             // the board: DC high, the bytes out on SPI1 (a frame by DMA)
-    (void)n;
+    screen_wait();
+    scr_dc.Write(true);
+    if (p == screen_buf) {               // a frame: by DMA
+        scr_busy = true;
+        if (scr_spi.DmaTransmit(screen_buf, n, nullptr, screen_sent, nullptr) != SpiHandle::Result::OK)
+            scr_busy = false;
+    } else
+        scr_spi.BlockingTransmit(const_cast<uint8_t *>(p), n, 10);
+}
+
+static void screens_start(void)          // the bus, the reset both share, then each screen set up with the bring-up card
+{
+    SpiHandle::Config c;
+    c.periph = SpiHandle::Config::Peripheral::SPI_1;
+    c.mode = SpiHandle::Config::Mode::MASTER;
+    c.direction = SpiHandle::Config::Direction::TWO_LINES_TX_ONLY;
+    c.nss = SpiHandle::Config::NSS::SOFT;
+    c.baud_prescaler = SpiHandle::Config::BaudPrescaler::PS_4;
+    c.pin_config.sclk = PIN_SCR_SCK;
+    c.pin_config.mosi = PIN_SCR_MOSI;
+    c.pin_config.miso = Pin();
+    c.pin_config.nss = Pin();
+    scr_cs[TESSERA_SCREEN_PAGE].Init(PIN_SCR_CS_PAGE, GPIO::Mode::OUTPUT);
+    scr_cs[TESSERA_SCREEN_DIAL].Init(PIN_SCR_CS_DIAL, GPIO::Mode::OUTPUT);
+    scr_cs[TESSERA_SCREEN_PAGE].Write(true);
+    scr_cs[TESSERA_SCREEN_DIAL].Write(true);
+    scr_dc.Init(PIN_SCR_DC, GPIO::Mode::OUTPUT);
+    scr_rst.Init(PIN_SCR_RST, GPIO::Mode::OUTPUT);
+    scr_spi.Init(c);
+    scr_rst.Write(false);                // Newhaven asks for 200 us low and 200 us after
+    System::Delay(2);
+    scr_rst.Write(true);
+    System::Delay(2);
+    for (uint32_t s = TESSERA_SCREEN_PAGE; s <= TESSERA_SCREEN_DIAL; s++) {
+        screen_select(s);
+        tessera_core_screen_init();
+        tessera_core_testcard(screen_buf);   // for a second: the panel's offset and orientation
+    }
+}
+
+// About 30 times a second: both screens drawn, the page's frame sent, and the dials' once that has gone
+static void screens_run(uint32_t now)
+{
+    static uint32_t drawn;
+    static bool dial;
+    if (scr_busy)
+        return;
+    if (dial) {
+        dial = false;
+        screen_select(TESSERA_SCREEN_DIAL);
+        tessera_core_screen(screen_buf, TESSERA_SCREEN_DIAL);
+    } else if (now - drawn >= 33u) {
+        drawn = now;
+        tessera_core_draw();
+        screen_select(TESSERA_SCREEN_PAGE);
+        tessera_core_screen(screen_buf, TESSERA_SCREEN_PAGE);
+        dial = true;
+    }
 }
 
 // The fast memories, filled before anything uses them: libDaisy's startup copies .data and zeroes .bss, and
@@ -75,15 +156,128 @@ static void tessera_memory_init(void)
     __ISB();
 }
 
-// The panel, scanned once a millisecond (DAISY_PORT.md wiring): the keys and buttons in a matrix, the 10 encoders
-// (8 + ENERGY + DATA: A, B and push each) through four 74HC165s, VOL on an ADC pin. Each change goes to tessera_core's
-// calls: an encoder's detents as tessera_core_enc(i, n), a push, a button or key down and up.
+// MIDI on the jacks: USART1 at 31,250 baud. libDaisy sets it up; the bytes then go through the chip's own 16-byte FIFOs,
+// emptied and filled once a millisecond (3 bytes' time) by the panel's timer. Not libDaisy's DMA (read 2026-12-25, at
+// 1289a00): a DmaTransmit while its listener runs is queued behind the listener, which never ends, and the next one
+// waits for that queue for good; and one framing error (a cable pulled out) stops its listener.
+static UartHandler din;
+static bool din_on;
+
+static void din_run(void)                // from the timer
+{
+    uint8_t rx[16];
+    uint32_t n = 0, sr;
+    if (!din_on)
+        return;
+    while (n < sizeof rx && ((sr = USART1->ISR) & USART_ISR_RXNE_RXFNE)) {
+        uint8_t b = (uint8_t)USART1->RDR;
+        if (!(sr & (USART_ISR_FE | USART_ISR_NE)))   // (a byte that came in broken is left out)
+            rx[n++] = b;
+    }
+    USART1->ICR = USART_ICR_FECF | USART_ICR_NECF | USART_ICR_ORECF;
+    if (n)
+        tessera_core_din_in(rx, n);
+    while (USART1->ISR & USART_ISR_TXE_TXFNF) {
+        uint8_t b;
+        if (!tessera_core_din_take(&b, 1))
+            break;
+        USART1->TDR = b;
+    }
+}
+
+static void din_start(void)
+{
+    UartHandler::Config c;
+    c.periph = UartHandler::Config::Peripheral::USART_1;
+    c.mode = UartHandler::Config::Mode::TX_RX;
+    c.pin_config.tx = PIN_MIDI_TX;
+    c.pin_config.rx = PIN_MIDI_RX;
+    if (din.Init(c) != UartHandler::Result::OK)      // (31,250 baud, 8N1: the defaults)
+        return;
+    // the line rests high: held there with nothing wired, or an open pin would hear notes in the noise. libDaisy sets
+    // the pin up with no pull; D14 is PB7
+    GPIOB->PUPDR = (GPIOB->PUPDR & ~(3u << 14)) | (1u << 14);
+    USART1->CR1 &= ~USART_CR1_UE;        // (the FIFOs can only be switched on with the port off)
+    USART1->CR1 |= USART_CR1_FIFOEN;
+    USART1->CR1 |= USART_CR1_UE;
+    din_on = true;
+}
+
+// The panel: 74HC165s in a chain (platform/andamento/and_scan.c has the order), read once a millisecond from TIM5, so
+// drawing never costs a detent. The timer has the lowest priority: the audio interrupts it. LOAD low takes all the
+// inputs at once; then DATA holds the first bit, and each rise of CLK brings the next. With nothing wired DATA is pulled
+// up, which reads as nothing pressed.
+static GPIO sr_load, sr_clk, sr_data;
+static TimerHandle panel_tim;
+
+static inline void sr_settle(void)       // a 74HC165 at 3.3 V needs under 100 ns; with these wires, 100 to 200
+{
+    for (volatile uint32_t i = 0; i < 12u; i++) {}
+}
+
 static void panel_scan(void)
 {
-    // the board: shift the 74HC165s in (PL low then high, 32 clocks), decode each encoder's A/B into detents,
-    // debounce the pushes, scan the key matrix, read VOL; then tessera_core_enc / _enc_push / _data / _data_push /
-    // _button / _key / _volume for what changed
+    uint8_t raw[TESSERA_SCAN_BYTES];
+    sr_load.Write(false);
+    sr_settle();
+    sr_load.Write(true);
+    sr_settle();
+    for (uint32_t i = 0; i < TESSERA_SCAN_BYTES; i++) {
+        uint32_t b = 0;
+        for (uint32_t k = 0; k < 8u; k++) {
+            b = b << 1 | (sr_data.Read() ? 1u : 0u);
+            sr_clk.Write(true);
+            sr_settle();
+            sr_clk.Write(false);
+            sr_settle();
+        }
+        raw[i] = (uint8_t)b;
+    }
+    tessera_core_scan(raw);
 }
+
+static void timer_1ms(void *)
+{
+    panel_scan();
+    din_run();
+}
+
+static void panel_start(void)
+{
+    sr_load.Init(PIN_SR_LOAD, GPIO::Mode::OUTPUT);
+    sr_clk.Init(PIN_SR_CLK, GPIO::Mode::OUTPUT);
+    sr_data.Init(PIN_SR_DATA, GPIO::Mode::INPUT, GPIO::Pull::PULLUP);
+    sr_load.Write(true);
+    sr_clk.Write(false);
+    TimerHandle::Config c;
+    c.periph = TimerHandle::Config::Peripheral::TIM_5;
+    c.enable_irq = true;
+    panel_tim.Init(c);
+    panel_tim.SetPeriod(panel_tim.GetFreq() / 1000u - 1u);
+    panel_tim.SetCallback(timer_1ms);
+    panel_tim.Start();
+}
+
+#if BOARD_VOL
+static void volume_start(void)
+{
+    AdcChannelConfig c;
+    c.InitSingle(seed::A0);
+    hw.adc.Init(&c, 1);
+    hw.adc.Start();
+}
+static void volume_read(void)            // 0..1023; a step of 3 or more, so the pot's noise doesn't move it
+{
+    static int32_t was = -100;
+    static float f;
+    f += (hw.adc.GetFloat(0) * 1023.0f - f) * 0.05f;
+    int32_t v = (int32_t)(f + 0.5f);
+    if (v - was >= 3 || was - v >= 3) {
+        was = v;
+        tessera_core_volume((uint32_t)v);
+    }
+}
+#endif
 
 // USB MIDI, by libDaisy's USB driver directly. Its MidiUsbHandler would do for notes, but it writes a message into the
 // buffer the last one may still be leaving from, and before a computer has set the Seed up it writes through a null
@@ -147,15 +341,18 @@ static void usb_send(uint32_t now)
 
 // Tracks 5..8 out, once a millisecond: their MIDI (TRS on a UART, and USB MIDI), CV on the 16-bit DAC, gates on 4
 // GPIO. The ring holds 3-byte messages; those for USB wait in usb_midi (usb_send). The CV is in mV for the DAC's scale and offset (calibrated per unit).
+static GPIO gate_out[4];
 static void outputs_send(void)
 {
     uint8_t midi[16 * 3];
     uint32_t n = tessera_core_midi_take(midi, 16);
-    for (uint32_t i = 0; i < n; i++)     // the board: also out on the MIDI UART (31,250 baud)
+    for (uint32_t i = 0; i < n; i++) {
         usb_midi_put(&midi[3 * i]);
+        tessera_core_din_put(&midi[3 * i]);
+    }
     for (uint32_t pair = 0; pair < 4; pair++) {
-        (void)tessera_core_cv_mv(pair);  // the board: to the DAC (DAC8564), scaled and offset by its calibration
-        (void)tessera_core_gate(pair);   // the board: to the gate pin
+        (void)tessera_core_cv_mv(pair);  // later: to the DAC, scaled and offset by its calibration
+        gate_out[pair].Write(tessera_core_gate(pair) != 0u);
     }
 }
 
@@ -202,29 +399,31 @@ int main(void)
     hw.SetAudioSampleRate(SaiHandle::Config::SampleRate::SAI_48KHZ);
     load.Init(hw.AudioSampleRate(), hw.AudioBlockSize());
     tessera_core_init();
-    tessera_core_screen_init();
-    screen_select(TESSERA_SCREEN_PAGE);
-    tessera_core_testcard(screen_buf);   // the bring-up card for a second: the panel's offset and orientation
+    screens_start();
+    for (uint32_t i = 0; i < 4; i++)
+        gate_out[i].Init(PIN_GATE[i], GPIO::Mode::OUTPUT);
+    din_start();
+    panel_start();                       // (its timer runs MIDI too)
+#if BOARD_VOL
+    volume_start();
+#endif
     hw.StartAudio(AudioCallback);
 
-    uint32_t last = System::GetNow(), drawn = last, reported = last, start = last;
+    uint32_t last = System::GetNow(), reported = last, start = last;
     for (;;) {
         uint32_t now = System::GetNow();
         while (last != now) {            // Tessera's clock, one tick a millisecond, and what runs with it
             tessera_core_tick_ms();
             tessera_core_panel_poll();   // (the page's knobs and keys)
-            panel_scan();
+            tessera_core_scan_poll();    // (its own)
+#if BOARD_VOL
+            volume_read();
+#endif
             outputs_send();
             last++;
         }
-        if (now - start >= 1000u && now - drawn >= 33u) {   // the screens about 30 times a second, after the card
-            drawn = now;
-            tessera_core_draw();
-            for (uint32_t s = TESSERA_SCREEN_PAGE; s <= TESSERA_SCREEN_DIAL; s++) {
-                screen_select(s);
-                tessera_core_screen(screen_buf, s);
-            }
-        }
+        if (now - start >= 1000u)        // (the bring-up card stays for a second)
+            screens_run(now);
         if (now - reported >= 1000u) {
             reported = now;
             load_report();
