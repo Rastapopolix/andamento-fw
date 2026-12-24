@@ -29,6 +29,10 @@ C_DEFS += -DMELODEE_VSTAGE=1
 C_DEFS += -DCORE_XPID=1
 # the LFO's SLOPE waves and TRIG ONCE, its LFO 90 and LFO x2 sources and the LFO RST destination (core.h)
 C_DEFS += -DTESS_LFO_SLOPE=1
+# a VOL pot on A0 (main.cpp; leave it off with nothing wired there): make BOARD_VOL=1
+ifdef BOARD_VOL
+C_DEFS += -DBOARD_VOL=$(BOARD_VOL)
+endif
 # (Tessera's warnings are checked by its own builds; a call to a function this build lacks still stops it)
 CFLAGS += -w
 C_STANDARD += -Werror=implicit-function-declaration

@@ -3,14 +3,16 @@
 Andamento on an Electrosmith Daisy Seed (STM32H750, 480 MHz Cortex-M7): Tessera's engines, voices, mods, mixer,
 sequencer and generators with Andamento's panel, built with libDaisy, through the Seed's codec at 48 kHz. A bare Seed
 plays: over its own USB plug it is a MIDI device, and the page in the browser (`web/andamento`) is its panel (below).
-Not wired yet: the screens' SPI, the panel scan, MIDI on the UART, the CV DAC and gates, storage on SD. At power-on it
+The panel's parts go on the pins below, a few at a time if you like: the two
+screens, the shift registers, MIDI on the jacks, four gates, a VOL pot. **None of those has run on a board yet**
+(2026-12-25). Still to come: the CV DAC, the lights' driver, storage on SD. At power-on it
 plays a short figure until the first key, button, encoder or MIDI note, so a silent board is a wiring question.
 
 | File | What |
 | --- | --- |
 | `tessera_core.c` | the unity build of the portable core (the include list of `tests/hostsim.c`), with plain stand-ins for the FM-1's `fm1_*` names |
 | `tessera_core.h` | what `main.cpp` calls: init, one 32-frame block, the millisecond tick |
-| `main.cpp` | libDaisy: the board, the codec at 48 kHz in blocks of 32 frames, the audio callback, the fast memories filled at boot, the LED, USB MIDI, the screen's frame buffer and its two SPI calls (empty until the board is here) |
+| `main.cpp` | libDaisy: the board, the codec at 48 kHz in blocks of 32 frames, the audio callback, the fast memories filled at boot, the LED, USB MIDI, the pins: the screens' SPI, the shift registers, MIDI on USART1, the gates |
 | `tessera_daisy.lds` | the memory map: libDaisy's QSPI one, with the audio path in ITCM and DTCM (below) |
 | `itcm_pick.py` | at build time, chooses the code that goes to ITCM, as much of the audio path as fits |
 | `memcheck.py` | after the link: fails on a section nothing would copy, and prints where the audio path landed |
@@ -99,21 +101,48 @@ pitch and the decays of four PHYS sounds. The 808's noise sounds (hats, snare, c
 were compared by their spectra, octave by octave: what still differs comes from the random noise running a
 different course at another rate, not from a number made for 44.1 kHz.
 
-## Next
+## The pins
 
-The plan is in the private notes (tessera-notes `andamento/DAISY_PORT.md`): the screens' SPI (below), encoders and
-keys, MIDI on the UART, storage on SD (and with it the demo projects). On the board, the first number to read is the
-processor's load, average and peak, which the page shows beside its buttons.
+| Seed pin | Name | What |
+| --- | --- | --- |
+| 1 | D0 | screens: RESET, both |
+| 8 | D7 | page screen: chip-select |
+| 9 | D8 | screens: SCLK |
+| 10 | D9 | screens: D/C |
+| 11 | D10 | screens: SDIN |
+| 35 | D28 | dial screen: chip-select |
+| 14, 15 | D13, D14 | MIDI out, MIDI in (31,250 baud) |
+| 22 | D15 / A0 | VOL pot, only in a build with `make BOARD_VOL=1` |
+| 25..28 | D18..D21 | gates, tracks 5..8 (3.3 V: a jack needs a buffer) |
+| 32, 33, 34 | D25, D26, D27 | shift registers: LOAD, CLK, DATA |
 
-## The screen
+Kept free: D1..D6 (the SD card), D11 / D12 (I2C, for ii), D16 (CV in), D22 / D23 (the Seed's DACs), D24 (gate in), D29 /
+D30 (a second USB).
 
-Andamento's screen is the yellow NHD-2.7-12864WDY3-M: 128 x 64 pixels, 16 levels, an SSD1322 controller in 4-wire
-SPI. `platform/andamento/and_fb.c` is the screen as memory (a byte a pixel, 0..15) with the drawing calls;
+A part that isn't there reads as idle, so one firmware does for a bare Seed and a full panel. The order the shift
+registers are wired in is `AND_SCAN_MAP` in `platform/andamento/and_scan.c`: chip 1 alone is two encoders, FUNC and PLAY.
+Wiring, power and parts: tessera-notes `andamento/BREADBOARD.md`.
+
+**Once a millisecond** a timer (TIM5, the lowest priority) reads the shift registers and moves MIDI's bytes, so drawing
+a screen never costs a detent or a note. The main loop hands on what changed. MIDI uses the UART's own FIFOs, not
+libDaisy's DMA: at 1289a00, sending while its listener runs locks up (main.cpp says why).
+
+## The screens
+
+Two yellow NHD-2.7-12864WDY3: 128 x 64 pixels, 16 levels, an SSD1322 controller each, in 4-wire SPI.
+`platform/andamento/and_fb.c` is a screen as memory (a byte a pixel, 0..15) with the drawing calls;
 `platform/andamento/ssd1322.c` sets the controller up and turns a frame into its 8,192 bytes. Both are plain C, so
 `tests/oled_render.c` checks them on the PC through a model of the controller and makes PNGs in `build/oled/`.
 
-Left for the board: `and_spi_cmd` and `and_spi_data` in `main.cpp`. SPI1 with SCK on D8 (pin 9), MOSI on D10
-(pin 11), CS on D7 (pin 8), mode 0, at most 10 MHz; DC (low: a command, high: its arguments and the pixels) and
-RESET on two free GPIO; a frame by DMA from `screen_buf`. The first picture should be the bring-up card: a border
-all round, TL TR BL BR in their corners and 16 steps of brightness. A missing edge means the column offset
-(`SSD_COL0`) is wrong, mirrored text the remap (`0xA0`).
+They share one bus at 6.25 MHz, a frame at a time by DMA (10.5 ms each). The first picture, for a second, is the
+bring-up card: a border all round, TL TR BL BR in their corners and 16 steps of brightness. A missing edge means the
+column offset (`SSD_COL0`) is wrong, mirrored text the remap (`0xA0`).
+
+**Power:** a screen can draw 360 mA at 3.3 V with every pixel lit. Give the screens their own 3.3 V regulator, not the
+Seed's 3V3 pin.
+
+## Next
+
+The plan is in the private notes (tessera-notes `andamento/DAISY_PORT.md`): storage on SD (and with it the demo
+projects), the CV DAC, the lights. On the board, the first number to read is the processor's load, average and peak, which
+the page shows beside its buttons.

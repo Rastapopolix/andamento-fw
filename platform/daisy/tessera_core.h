@@ -48,6 +48,14 @@ uint32_t tessera_core_usb_next(uint8_t *p);              /* the next message for
 void tessera_core_panel_poll(void);                      /* the page's inputs, once a millisecond; main loop */
 void tessera_core_load_set(uint32_t avg, uint32_t peak); /* the audio's load in %, for the page */
 
+/* the panel's shift registers (platform/andamento/and_scan.c) and MIDI on the jacks (and_din.c) */
+#define TESSERA_SCAN_BYTES 8
+void tessera_core_scan(const uint8_t *raw);              /* the chain read, chip 1 first, H first; a timer, each ms */
+void tessera_core_scan_poll(void);                       /* what changed to the panel's calls above; main loop */
+void tessera_core_din_in(const uint8_t *p, uint32_t n);  /* bytes that came in; the timer */
+void tessera_core_din_put(const uint8_t *m);             /* a 3-byte message to go out; main loop */
+uint32_t tessera_core_din_take(uint8_t *p, uint32_t max); /* bytes for the wire, how many; the timer */
+
 /* main.cpp provides these to the screen driver (platform/andamento/ssd1322.c): its SPI, DC low / DC high, to the
  * panel selected (main.cpp's chip-selects) */
 void and_spi_cmd(uint8_t c);

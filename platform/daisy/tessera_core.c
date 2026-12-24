@@ -59,6 +59,9 @@ static inline __attribute__((always_inline)) void daisy_irq_on(void)
 
 #include "../andamento/and_link.c"                /* .. and over USB MIDI, to the page in the browser */
 
+#include "../andamento/and_scan.c"                /* .. and by its own parts: the shift registers' 64 inputs */
+#include "../andamento/and_din.c"                 /* MIDI on the jacks, in and out */
+
 #include "tessera_core.h"
 
 _Static_assert(FS == 48000, "platform/daisy: build the tables at MELODEE_FS=48000");
@@ -218,6 +221,38 @@ uint32_t tessera_core_usb_next(uint8_t *p)
 }
 void tessera_core_panel_poll(void) { and_link_poll(); }
 void tessera_core_load_set(uint32_t avg, uint32_t peak) { and_link_load(avg, peak); }
+
+/* the panel's own parts, and MIDI on the jacks */
+_Static_assert(TESSERA_SCAN_BYTES == AS_CHIPS, "tessera_core.h: the shift registers");
+static void and_scan_input(uint32_t kind, uint32_t i, int32_t v)
+{
+    if (kind == AS_KEY)
+        tessera_core_key(i, (uint32_t)v);
+    else if (kind == AS_BUTTON)
+        tessera_core_button(i, (uint32_t)v);
+    else if (kind == AS_ENC_A && i == AS_DATA)
+        tessera_core_data(v);
+    else if (kind == AS_ENC_A)
+        tessera_core_enc(i, v);
+    else if (i == AS_DATA)
+        tessera_core_data_push((uint32_t)v);
+    else if (v)
+        tessera_core_enc_push(i);
+}
+void tessera_core_scan(const uint8_t *raw) { and_scan_bits(raw); }
+void tessera_core_scan_poll(void) { and_scan_poll(); }
+void tessera_core_din_in(const uint8_t *p, uint32_t n)
+{
+    daisy_irq_off();                             /* (USB's notes go into the same queue) */
+    while (n--) {
+        if (*p >= 0x90u && *p < 0xA0u)
+            daisy_input();                       /* (a note played: the start-up figure ends) */
+        and_din_byte(*p++);
+    }
+    daisy_irq_on();
+}
+void tessera_core_din_put(const uint8_t *m) { and_din_put(m); }
+uint32_t tessera_core_din_take(uint8_t *p, uint32_t max) { return and_din_take(p, max); }
 
 /* the lights and the tracks' outputs (and_out.c), for main.cpp to send on */
 uint32_t tessera_core_led_buttons(void) { return and_led_buttons(); }
