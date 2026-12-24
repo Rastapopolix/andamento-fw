@@ -22,23 +22,26 @@ github.com/Rastapopolix/andamento. Claim work under tessera-notes `ROADMAP.md` "
 `main` is the trunk: feature branches from `main` (`claude/<topic>`), pull requests into `main`. No release
 process yet.
 
-## Relationship to Tessera (decided 2026-11-18; migration in progress)
+## Relationship to Tessera (decided 2026-11-18; the core migration landed 2026-12-24)
 
-**Tessera owns the shared core** (tessera-notes CONTRACTS.md section 5, Theo 2026-11-18; it narrows the 2026-11-14
-fork rules). The plan, step by step: tessera-notes `andamento/CORE_MIGRATION.md`.
+**Tessera owns the shared core** (tessera-notes CONTRACTS.md section 5, Theo 2026-11-18). The plan and its steps:
+tessera-notes `andamento/CORE_MIGRATION.md`.
 
-- **The core is Tessera's:** the engines, voices, mods, mixer, sequencer, generators, the core API
-  (`platform/core/` in Tessera) and the core's Daisy build live in the Tessera repo, and Tessera's CI keeps them
-  building. Andamento's needs (8 tracks, the voice stage, MACRO, the CV / MIDI output hooks) become build options of
-  Tessera's core, off on the FM-1.
-- **This repo keeps what is Andamento's own:** the UI and pages, the board, storage, the SDRAM extras. It will take
-  the core from Tessera at a pinned version (a submodule, if Theo agrees) instead of carrying a copy.
-- **One save format:** `.tsp`, with tracks 5..8 and Andamento's own settings in new TSP parts the FM-1 skips. IDs and
-  part numbers are claimed in tessera-notes ROADMAP "Number claims", like everyone else's. The ANDP format
-  (`platform/andamento/and_project.c`) is replaced in the migration.
-- **Until the migration lands**, `firmware/src` here is still the fork's copy: fix a core bug in Tessera first (a PR
-  there), then here by hand if it can't wait, and say so in both PRs. Don't grow the copy: a new core feature goes
-  to Tessera behind an option.
+- **The core is the `tessera/` submodule:** Tessera (github.com/Rastapopolix/tessera) at a pinned commit. The engines,
+  voices, mods, mixer, sequencer, generators, projects and the core API live there, and Tessera's CI keeps
+  Andamento's option set building (`platform/daisy`, its 8 tracks, the voice stage, XPID). Clone with
+  `git clone --recurse-submodules`, or run `git submodule update --init` after a pull that moved the pin.
+- **Andamento's options:** `platform/daisy/Makefile` for the board, `platform/andamento/core_options.txt` for the
+  browser prototype and the host tests: keep the two the same.
+- **Moving the pin** is a normal PR here: `git -C tessera fetch && git -C tessera checkout <sha>`, commit the
+  `tessera` entry, the tests green, the golden renders' changes listed for Theo to hear.
+- **A core change goes to Tessera** (a PR there, behind an option if the FM-1 doesn't want it), then the pin moves
+  here. Never edit files inside `tessera/` in this repo.
+- **This repo keeps what is Andamento's own:** the UI and pages (`platform/andamento/`), the board
+  (`platform/daisy/`), storage, the SDRAM extras, `web/andamento/`, its tests.
+- **One save format:** `.tsp` (`platform/andamento/and_project.c`), with Andamento's own settings in the XPID part
+  (TSP 0xC3) as (pid, value) pairs; a new setting needs only its pid. IDs and part numbers are claimed in
+  tessera-notes ROADMAP "Number claims".
 - Generator, page and parameter names stay Tessera's where the idea is the same (shorten for the screen, don't
   rename the idea). On-screen names avoid other makers' product names (ATLAS, TIDE, SWARM, Beads); credits name the
   originals.
@@ -53,11 +56,10 @@ web/andamento/build.sh --headers                        # only the generated hea
 
 Host tests: `tests/and_tests.sh` (about a minute): Andamento's own jobs (`oled_render and_keys and_home and_out
 and_ui and_pics and_master and_texture and_macro and_project
-and_voice and_link daisy_core`) and the core's tests at 48 kHz, among them the golden renders against
-`tests/golden_48k.txt`. No FM-1 package or JieLi SDK. `tests/and_tests.sh --list` names the jobs; name some to run only
+and_voice and_link daisy_core`) and the core's tests from `tessera/tests` at 48 kHz, among them the golden renders
+against `tests/golden_48k.txt`. No FM-1 package or JieLi SDK. `tests/and_tests.sh --list` names the jobs; name some to run only
 those; `GOLDEN_UPDATE=1 tests/and_tests.sh regress` only after an intended change of the sound (review the diff).
-Its header lists the core tests not yet ported to 48 kHz. `tests/run_tests.sh` is Tessera's runner (FM-1 jobs) and
-goes with the FM-1 trim.
+Its header lists the core tests not yet ported to 48 kHz.
 
 CI on every pull request and push to `main`: `platform/daisy` builds (`.github/workflows/daisy-build.yml`) and
 `tests/and_tests.sh` passes (`.github/workflows/host-tests.yml`, with the screens' PNGs as an artifact).
