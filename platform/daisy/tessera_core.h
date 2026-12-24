@@ -40,6 +40,14 @@ uint32_t tessera_core_midi_take(uint8_t *out, uint32_t max); /* up to max 3-byte
 int32_t tessera_core_cv_mv(uint32_t pair);             /* CV in mV, 1 V/oct, 0 V = MIDI 36 (assumed, see and_out.c) */
 uint32_t tessera_core_gate(uint32_t pair);             /* 1 while its note sounds */
 
+/* USB MIDI (4-byte packets) and the panel in the browser over it (platform/andamento/and_link.c) */
+#define TESSERA_USB_BYTES 320           /* the most tessera_core_usb_next fills */
+void tessera_core_usb_in(const uint8_t *p, uint32_t n);  /* packets that came in: notes and the clock to the sequencer, the
+                                         * page's SysEx to the panel; from the USB interrupt */
+uint32_t tessera_core_usb_next(uint8_t *p);              /* the next message for the page into p, or 0; main loop */
+void tessera_core_panel_poll(void);                      /* the page's inputs, once a millisecond; main loop */
+void tessera_core_load_set(uint32_t avg, uint32_t peak); /* the audio's load in %, for the page */
+
 /* main.cpp provides these to the screen driver (platform/andamento/ssd1322.c): its SPI, DC low / DC high, to the
  * panel selected (main.cpp's chip-selects) */
 void and_spi_cmd(uint8_t c);

@@ -3,23 +3,25 @@
 // Andamento: Tessera on a Daisy Seed. libDaisy starts the board and the codec at 48 kHz in blocks of 32 frames,
 // Tessera's control block, and each audio callback asks tessera_core.c for one block (the mix, the master bus, the
 // texture engine, tracks 5..8). The main loop keeps Tessera's millisecond clock, scans the panel, sends tracks
-// 5..8's MIDI and CV / gates, draws the two screens about 30 times a second, prints the audio load over USB once a
-// second, and blinks the Seed's LED, so a board that runs but stays silent says so.
+// 5..8's MIDI and CV / gates, draws the two screens about 30 times a second, and blinks the Seed's LED, so a board that
+// runs but stays silent says so. The Seed is a USB MIDI device: notes in, tracks 5..8 out, and the whole panel to and
+// from the page in the browser (platform/andamento/and_link.c, web/andamento), so it plays with no parts on it.
 //
 // What is left for the board, each marked "the board:" below: the screens' SPI and chip-selects, the panel scan
-// (74HC165s), MIDI out on the UART and USB, the CV DAC and the gate pins. Until then each does nothing, and the
+// (74HC165s), MIDI in and out on the UART, the CV DAC and the gate pins. Until then each does nothing, and the
 // build checks that everything else compiles and fits.
 // Where things live (tessera_daisy.lds): the audio path's code in ITCM, its tables and state in DTCM, the rest
 // of the data in the AXI SRAM, DMA buffers in RAM_D2_DMA, long buffers (later) in the SDRAM.
 #include "daisy_seed.h"
 #include "tessera_core.h"
+#include "usbd_cdc.h"                    // libDaisy's USB class: usbd_mode (serial or MIDI), its state
 
 using namespace daisy;
 
 static DaisySeed hw;
 static CpuLoadMeter load;               // the audio callback's share of the time: the first number to measure
-// Its peak over the last second, 0..1, where a debugger (SWD) can watch it; also printed over USB once a second
-// (load_report). Above about 0.8, a voice or an effect too many will soon click
+// Its peak over the last second, 0..1, where a debugger (SWD) can watch it; also sent to the page in the browser
+// once a second (load_report). Above about 0.8, a voice or an effect too many will soon click
 volatile float tessera_core_load;
 
 // The screen: the yellow NHD-2.7-12864WDY3-M (SSD1322) in 4-wire SPI. tessera_core.c draws and packs a frame; these
@@ -80,26 +82,87 @@ static void panel_scan(void)
     // _button / _key / _volume for what changed
 }
 
+// USB MIDI, by libDaisy's USB driver directly. Its MidiUsbHandler would do for notes, but it writes a message into the
+// buffer the last one may still be leaving from, and before a computer has set the Seed up it writes through a null
+// pointer: on this chip that is address 0, ITCM, where the audio code lives. So: only when set up, only when free.
+extern "C" USBD_HandleTypeDef hUsbDeviceFS;
+static UsbHandle usb;
+static uint8_t usb_midi[64][4];          // tracks 5..8's messages for USB, as its packets
+static uint32_t usb_midi_w, usb_midi_r;
+
+static void usb_in(uint8_t *p, uint32_t *n) { tessera_core_usb_in(p, *n); }   // (from the USB interrupt)
+
+static void usb_start(void)
+{
+    usbd_mode = USBD_MODE_MIDI;          // the Seed shows up as a MIDI device, not a serial port
+    usb.Init(UsbHandle::FS_INTERNAL);
+    System::Delay(10);
+    usb.SetReceiveCallback(usb_in, UsbHandle::FS_INTERNAL);
+}
+
+static bool usb_free(void)               // a computer there, and the last buffer gone
+{
+    const USBD_CDC_HandleTypeDef *c = (const USBD_CDC_HandleTypeDef *)hUsbDeviceFS.pClassData;
+    return hUsbDeviceFS.dev_state == USBD_STATE_CONFIGURED && c && c->TxState == 0;
+}
+
+static void usb_midi_put(const uint8_t *m)
+{
+    if (usb_midi_w - usb_midi_r >= 64)
+        return;
+    uint8_t *q = usb_midi[usb_midi_w++ % 64];
+    q[0] = m[0] >> 4;                    // (the packet's code: for 3-byte messages, the status' high half)
+    q[1] = m[0];
+    q[2] = m[1];
+    q[3] = m[2];
+}
+
+// One buffer at a time: the notes first, then what the page is owed. When nothing on the computer reads the port the
+// buffer never leaves; the notes waiting behind it are then dropped, so they don't all come out at once later.
+static void usb_send(uint32_t now)
+{
+    static uint8_t buf[TESSERA_USB_BYTES];
+    static uint32_t free_at;
+    uint32_t n = 0;
+    if (!usb_free()) {
+        if (now - free_at > 200u)
+            usb_midi_r = usb_midi_w;
+        return;
+    }
+    free_at = now;
+    while (usb_midi_r != usb_midi_w && n + 4 <= sizeof buf) {
+        for (uint32_t k = 0; k < 4; k++)
+            buf[n + k] = usb_midi[usb_midi_r % 64][k];
+        usb_midi_r++;
+        n += 4;
+    }
+    if (!n)
+        n = tessera_core_usb_next(buf);
+    if (n)
+        usb.TransmitInternal(buf, n);
+}
+
 // Tracks 5..8 out, once a millisecond: their MIDI (TRS on a UART, and USB MIDI), CV on the 16-bit DAC, gates on 4
-// GPIO. The ring holds 3-byte messages; the CV is in mV for the DAC's scale and offset (calibrated per unit).
+// GPIO. The ring holds 3-byte messages; those for USB wait in usb_midi (usb_send). The CV is in mV for the DAC's scale and offset (calibrated per unit).
 static void outputs_send(void)
 {
     uint8_t midi[16 * 3];
     uint32_t n = tessera_core_midi_take(midi, 16);
-    (void)n;                             // the board: the n messages out on the MIDI UART (31,250 baud) and USB MIDI
+    for (uint32_t i = 0; i < n; i++)     // the board: also out on the MIDI UART (31,250 baud)
+        usb_midi_put(&midi[3 * i]);
     for (uint32_t pair = 0; pair < 4; pair++) {
         (void)tessera_core_cv_mv(pair);  // the board: to the DAC (DAC8564), scaled and offset by its calibration
         (void)tessera_core_gate(pair);   // the board: to the gate pin
     }
 }
 
-// Once a second over USB (a serial terminal on the PC: PuTTY, or `screen /dev/ttyACM0` in Linux): the audio
-// callback's load, average and peak, in percent. Starts the peak over for the next second.
+// Once a second, for the page: the audio callback's load, average and peak, in percent. Starts the peak over for the
+// next second.
 static void load_report(void)
 {
     float avg = load.GetAvgCpuLoad(), peak = load.GetMaxCpuLoad();
     tessera_core_load = peak;
-    hw.PrintLine("load avg %d%% peak %d%%", (int)(avg * 100.0f + 0.5f), (int)(peak * 100.0f + 0.5f));
+    tessera_core_load_set((uint32_t)(avg * 100.0f + 0.5f), (uint32_t)(peak * 100.0f + 0.5f));
     load.Reset();
 }
 
@@ -131,7 +194,7 @@ int main(void)
     tessera_memory_init();               // first: ITCM and DTCM, before any of Tessera's code runs
     hw.Init(true);                       // true: the CPU at its full 480 MHz
     sdram_clear();                       // (the texture engine's capture lives there: and_texture.c)
-    hw.StartLog(false);                  // USB serial for load_report; false: don't wait for a terminal
+    usb_start();
     hw.SetAudioBlockSize(TESSERA_CORE_BLOCK);
     hw.SetAudioSampleRate(SaiHandle::Config::SampleRate::SAI_48KHZ);
     load.Init(hw.AudioSampleRate(), hw.AudioBlockSize());
@@ -146,6 +209,7 @@ int main(void)
         uint32_t now = System::GetNow();
         while (last != now) {            // Tessera's clock, one tick a millisecond, and what runs with it
             tessera_core_tick_ms();
+            tessera_core_panel_poll();   // (the page's knobs and keys)
             panel_scan();
             outputs_send();
             last++;
@@ -162,6 +226,7 @@ int main(void)
             reported = now;
             load_report();
         }
+        usb_send(now);
         hw.SetLed((now / 500u) & 1u);    // alive: a slow blink
     }
 }

@@ -1,16 +1,16 @@
 # platform/daisy: Tessera's core on a Daisy Seed
 
-The first stage of Andamento, Tessera on hardware of its own around an Electrosmith Daisy Seed (STM32H750,
-480 MHz Cortex-M7). This builds Tessera's engines, voices, mods, mixer, sequencer and generators for the Seed with
-libDaisy, and plays a short C4-E4-G4 figure on FM6 through the Seed's codec at 48 kHz. The screen's driver
-(`platform/andamento/`) draws a bring-up card, but its SPI is not wired yet. There is no UI, storage or MIDI yet:
-those come next, behind the same stand-ins.
+Andamento on an Electrosmith Daisy Seed (STM32H750, 480 MHz Cortex-M7): Tessera's engines, voices, mods, mixer,
+sequencer and generators with Andamento's panel, built with libDaisy, through the Seed's codec at 48 kHz. A bare Seed
+plays: over its own USB plug it is a MIDI device, and the page in the browser (`web/andamento`) is its panel (below).
+Not wired yet: the screens' SPI, the panel scan, MIDI on the UART, the CV DAC and gates, storage on SD. At power-on it
+plays a short figure until the first key, button, encoder or MIDI note, so a silent board is a wiring question.
 
 | File | What |
 | --- | --- |
 | `tessera_core.c` | the unity build of the portable core (the include list of `tests/hostsim.c`), with plain stand-ins for the FM-1's `fm1_*` names |
 | `tessera_core.h` | what `main.cpp` calls: init, one 32-frame block, the millisecond tick |
-| `main.cpp` | libDaisy: the board, the codec at 48 kHz in blocks of 32 frames, the audio callback, the fast memories filled at boot, the LED, the screen's frame buffer and its two SPI calls (empty until the board is here) |
+| `main.cpp` | libDaisy: the board, the codec at 48 kHz in blocks of 32 frames, the audio callback, the fast memories filled at boot, the LED, USB MIDI, the screen's frame buffer and its two SPI calls (empty until the board is here) |
 | `tessera_daisy.lds` | the memory map: libDaisy's QSPI one, with the audio path in ITCM and DTCM (below) |
 | `itcm_pick.py` | at build time, chooses the code that goes to ITCM, as much of the audio path as fits |
 | `memcheck.py` | after the link: fails on a section nothing would copy, and prints where the audio path landed |
@@ -58,14 +58,35 @@ linker script doesn't know would get a place in RAM and its bytes in flash, and 
 `memcheck.py` fails the build if that happens. Moving the FM-1's placements across (rather than dropping them, as
 the first build did) also keeps its `noinline` and `always_inline`, which the compiler now honours.
 
-## Flash (once the board is here)
+## Flash
 
-1. Once: `make -C ~/src/libDaisy/... program-boot` puts the Daisy bootloader in the Seed's internal flash (see
-   Electrosmith's docs for the current command).
-2. Press RESET; while the LED pulses, `make -C platform/daisy LIBDAISY_DIR=... program-dfu`.
-3. The LED blinks slowly once Tessera runs; the figure plays on the audio outputs.
+In the browser (Chrome or Edge), with https://flash.daisy.audio:
 
-Rescue: hold BOOT, tap RESET, release BOOT, and flash again.
+1. Once: put the Daisy bootloader on the Seed (hold BOOT, tap RESET, release BOOT; connect; flash the bootloader).
+2. Tap RESET, and press BOOT while the LED pulses: the bootloader now waits. Connect again, choose
+   `tessera_daisy.bin` as a file, flash.
+3. The LED blinks slowly once it runs; the figure plays on the audio outputs.
+
+Or with `dfu-util`: `make -C platform/daisy LIBDAISY_DIR=... program-boot` for step 1 and `... program-dfu` for step 2.
+Rescue: hold BOOT, tap RESET, release BOOT, and start again from step 1.
+
+## USB: the page as the panel, and MIDI
+
+The Seed shows up on the computer as a MIDI device, "Daisy Seed Built In". (It was a serial port that printed the
+audio load; it can't be both, and the page shows the load.)
+
+- **The panel:** build the page (`web/andamento/build.sh`), open `build/andamento/index.html` in Chrome or Edge, press
+  **Daisy Seed...** and allow MIDI. The page then shows the Seed's two screens and lights and sends it the encoders,
+  buttons and keys. The messages are SysEx: `platform/andamento/and_link.c` lists them, `web/andamento/seed.js` is the
+  page's end. A page that closes or crashes lets go of its keys within 3 s.
+- **MIDI in:** channels 1 to 4 play tracks 1 to 4; clock, start and stop as on Tessera (MIDI IN).
+- **MIDI out:** tracks 5 to 8, each on its CHAN (5 to 8 to start with), whether a page is connected or not. Those
+  channels are ignored coming in, so a synth that echoes doesn't make a loop.
+- On Windows one program at a time usually holds a MIDI port. With the page open, use its **Keyboard in** and
+  **MIDI out...** to reach other gear; close it to give the Seed to a DAW.
+
+`tests/and_link_test.c` and `.mjs` test both ends of the link; `tests/daisy_core_test.c` runs `tessera_core.c` itself on
+the PC, played over USB packets. The USB driver in `main.cpp` is only tested by a board.
 
 ## The sample rate
 
@@ -80,9 +101,9 @@ different course at another rate, not from a number made for 44.1 kHz.
 
 ## Next
 
-The plan is in the private notes (tessera-notes `andamento/DAISY_PORT.md`): a demo project instead of the fixed
-figure, the screen's SPI (below), encoders and keys, MIDI, storage on SD. On the board, the first number to read is
-`tessera_core_load` (the audio callback's peak share of the time, 0..1) with the debugger.
+The plan is in the private notes (tessera-notes `andamento/DAISY_PORT.md`): the screens' SPI (below), encoders and
+keys, MIDI on the UART, storage on SD (and with it the demo projects). On the board, the first number to read is the
+processor's load, average and peak, which the page shows beside its buttons.
 
 ## The screen
 

@@ -13,7 +13,8 @@ GEN = build/gen
 
 CPP_SOURCES = main.cpp
 C_SOURCES = tessera_core.c
-C_INCLUDES = -I$(GEN) -I$(TESSERA)/firmware/src -I.
+C_INCLUDES = -I$(GEN) -I$(TESSERA)/firmware/src -I. \
+    -I$(LIBDAISY_DIR)/Middlewares/Patched/ST/STM32_USB_Device_Library/Class/CDC/Inc   # (main.cpp: its USB state)
 C_DEFS = -DMELODEE_USB_HOST=0 -DMELODEE_USB_AUDIO=0 -DMELODEE_ACCESS=0 -DMELODEE_PLAITS=1
 
 # libDaisy's QSPI memory map with Tessera's audio path in ITCM and DTCM (tessera_daisy.lds)
