@@ -2,49 +2,24 @@
  * Copyright (C) 2026 Theo Dainis */
 /* Andamento: Tessera's portable core on a Daisy Seed (STM32H750, libDaisy), first stage.
  *
- * A unity build, as firmware/src/melodee.c and tests/hostsim.c are: the engines, voices, mods, the mixer, the
- * sequencer and the generators, with the FM-1's hardware names (fm1_*) given plain stand-ins here, as the host
- * tests give them, and Andamento's panel UI (platform/andamento/and_ui.c, with tracks 5..8, the master bus and the
+ * A unity build: Tessera's core from the tessera/ submodule (platform/core/core_unit.c: the engines, voices, mods,
+ * the mixer, the sequencer, the generators and the projects, with the FM-1's UI built in but never run), built with
+ * Andamento's options (platform/daisy/Makefile; the host builds read platform/andamento/core_options.txt), and
+ * Andamento's panel UI (platform/andamento/and_ui.c, with tracks 5..8, the master bus and the
  * texture engine). No storage yet. main.cpp hands this file one block of CTL samples at a time from libDaisy's
  * audio callback, the panel's inputs as they come, and asks for the screens about 30 times a second. Until the first
  * input from the panel, a short figure plays on track 1, so the board makes sound on day one with nothing wired.
  *
  * Built at FS = 48000 (platform/daisy/Makefile: MELODEE_FS for tools/gen_tables.py), the Daisy's codec rate.
  * The FM-1's placements are kept (section, noinline, always_inline): tessera_daisy.lds puts its .audio_text and
- * .dsp_text in ITCM and its .dsp_tables in DTCM, with the rest of the audio path, and .pool and .noinit in .bss.
- * The include list follows tests/hostsim.c; keep the two in step when a source is added there. */
+ * .dsp_text in ITCM and its .dsp_tables in DTCM, with the rest of the audio path, .noinit in .bss and .pool in
+ * the D2 SRAM. */
 #include <stdint.h>
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
-#define memset melodee_memset
-#define memcpy melodee_memcpy
-#define memcmp melodee_memcmp
-#include "melodee_tables.h"
-#include "../../firmware/src/libc.c"
-#undef memset
-#undef memcpy
-#undef memcmp
-static struct { volatile uint32_t notes, buttons; } fm1_in;   /* the keys: bit k = note key k (7 = C4) */
-#include "../../firmware/src/core.h"
-#include "../../firmware/src/engines.c"
-#include "../../firmware/src/params.c"
-#include "../../firmware/src/mod.c"
-#include "../../firmware/src/voice.c"
-#include "../../firmware/src/mix.c"
-static void fm1_delay_ms(uint32_t ms) { (void)ms; }
-#if MELODEE_USB_HOST
-static void fm1_wdt_feed(void) {}
-#endif
-#include "../../firmware/src/usb.c"
-#include "../../firmware/src/midi_uart.c"
-#include "../../firmware/src/tessera.h"
-#include "../../firmware/src/gen.c"
-#include "../../firmware/src/song_chain.c"
-#include "../../firmware/src/seq.c"
 /* The main loop's guard against the audio callback (an interrupt): PRIMASK off around a change the callback must
- * not see half made, nesting, back to what it was at the outermost ON. Only tessera_core_tick_ms runs in the main
- * loop yet; the UI will need this. */
+ * not see half made, nesting, back to what it was at the outermost ON. */
 static uint32_t daisy_irq_depth, daisy_irq_primask;
 static inline __attribute__((always_inline)) void daisy_irq_off(void)
 {
@@ -65,29 +40,21 @@ static inline __attribute__((always_inline)) void daisy_irq_on(void)
 }
 #define TESS_IRQ_OFF() daisy_irq_off()
 #define TESS_IRQ_ON() daisy_irq_on()
-#define fm1_irq_off() daisy_irq_off()               /* (the FM-1's names, as ui.c's loads call them) */
-#define fm1_irq_on() daisy_irq_on()
 #define TESS_ENTROPY() (fm1_ms * 2654435761u)
-#include "../../firmware/src/tessera.c"
-#include "../../firmware/src/pat_gen.c"
-#include "../../firmware/src/pid.c"
-#include "../../firmware/src/cord.c"
-#include "../../firmware/src/mscope.c"
-#include "../../firmware/src/mo_font.h"
+#ifdef __arm__
+#define CORE_KEEP_ATTRIBUTES 1
+#define CORE_BIG __attribute__((section(".sdram_bss")))
+#endif
+#define HOST_HAL_SCREEN 0                         /* (the FM-1's screen: drawn nowhere) */
+#define TESS_CORE_UI 0                            /* (Andamento's own UI: platform/andamento/and_ui.c, below) */
+#define CORE_OUT_HOOKS 1                          /* (Andamento's CV / gate pairs and DIN MIDI: and_out.c sets them) */
+#include "../../tessera/platform/core/core_unit.c"   /* Tessera's core, pinned (the tessera/ submodule) */
+#include "../../tessera/firmware/src/mo_font.h"
 #include "../andamento/and_fb.c"                  /* the screen: a framebuffer of 16 levels */
 #include "../andamento/ssd1322.c"                 /* .. as the SSD1322's bytes (and_spi_cmd / and_spi_data: main.cpp) */
-/* Loading a sound (an engine, a preset) as the FM-1's UI does it, for and_pages.c's ENGINE and PRESET: without the
- * FM-1's undo levels, which belong to its UI; the cords a sound brought still go (cord.c), as on the FM-1 */
-enum { UNDO_SOUND = 1, UNDO_PAT = 2 };
-static uint8_t sync_reload;                      /* (the web editor's RELOAD: no editor here) */
-static void load_begin(track_t *t, uint32_t what)
-{
-    if (what & UNDO_SOUND)
-        cord_sound_load(trk_index(t));
-}
-static void load_end(track_t *t) { (void)t; }
-#include "../../firmware/src/ui_common.c"
+#ifdef __arm__
 #define AND_SDRAM __attribute__((section(".sdram_bss")))   /* the texture engine's 2 s capture (and_texture.c) */
+#endif
 #include "../andamento/and_ui.c"                  /* Andamento's panel: the two screens, encoders, keys (and its parts) */
 
 #include "../andamento/and_link.c"                /* .. and over USB MIDI, to the page in the browser */
@@ -130,7 +97,7 @@ void tessera_core_init(void)
     song.master_q12 = 4096;
     and_out_init();                              /* the tracks' outputs, tracks 5..8's start (and_out.c) */
     and_texture_init();                          /* the texture engine (and_texture.c) */
-    andp_defaults();                             /* the instrument at power-on: every track's sound, scale and sends */
+    and_project_new();                           /* the instrument at power-on: every track's sound, scale and sends */
     daisy_frame = 0;
     daisy_demo = 1;
 }

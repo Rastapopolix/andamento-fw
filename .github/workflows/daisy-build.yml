@@ -22,13 +22,17 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true                # tessera/: Tessera's core at its pinned commit
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Install the ARM toolchain
         run: |
           sudo apt-get update
-          sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib
+          sudo apt-get install -y gcc-arm-none-eabi libnewlib-arm-none-eabi libstdc++-arm-none-eabi-newlib \
+            libharfbuzz-dev libfribidi-dev libraqm-dev
+          python -m pip install Pillow fonttools==4.68.0   # (Tessera's UI headers: tessera/tools/build.py)
       - uses: actions/cache@v4
         with:
           path: libDaisy

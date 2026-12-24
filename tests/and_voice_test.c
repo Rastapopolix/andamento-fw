@@ -15,7 +15,7 @@
  *   DRIVE      DRIVE 100 lowers the crest factor (peak over RMS): the peaks rounded off
  *   VEL        VEL 100 % (the default): a soft note quieter than a hard one; VEL 0 %: the same level
  *   engines    every engine of the build plays through the stage (LP4, RES, DRIVE on): sound, finite, bounded
- *   project    the stage's settings go through the project file (AV_PID) and come back; NEW resets them */
+ *   project    the stage's settings go through the project (.tsp, XPID) and come back; NEW resets them */
 #include "../web/andamento/sim.c"
 
 #include <math.h>
@@ -178,22 +178,24 @@ int main(void)
     vs_set(0, VS_DRIVE, 50);
     for (k = 0; k < NENG_SHOWN; k++) {
         uint32_t e = eng_vis(k);
+        if (e == ENGI_EXT)                      /* (EXT only sends MIDI: nothing to hear) */
+            continue;
         m = play(e, 48, 110);
         CHECK(m.peak > 0 && finite_bounded(), "%s through the stage: sound, bounded (peak %.0f)", N_ENGNAME[e], m.peak);
     }
 
     /* the project file */
     {
-        static uint8_t f[ANDP_MAX];
+        static uint8_t f[65536];
         uint32_t n;
         vs_set(0, VS_TYPE, VS_BP), vs_set(0, VS_CUT, 33), vs_set(0, VS_RES, 44), vs_set(0, VS_DRIVE, 55);
         vs_set(0, VS_KEY, 66), vs_set(0, VS_VEL, 77), vs_set(3, VS_TYPE, VS_HP);
-        n = andp_save(f, sizeof f);
+        n = and_project_save(f, sizeof f);
         CHECK(n > 0, "the project saves");
-        andp_defaults();
+        and_project_new();
         CHECK(vs_get(0, VS_TYPE) == VS_OFF && vs_get(0, VS_VEL) == 100 && vs_get(3, VS_TYPE) == VS_OFF,
               "NEW: the stage at its defaults");
-        CHECK(andp_load(f, n) == ANDP_OK, "the project loads");
+        CHECK(and_project_load(f, n) == 0, "the project loads");
         CHECK(vs_get(0, VS_TYPE) == VS_BP && vs_get(0, VS_CUT) == 33 && vs_get(0, VS_RES) == 44 &&
               vs_get(0, VS_DRIVE) == 55 && vs_get(0, VS_KEY) == 66 && vs_get(0, VS_VEL) == 77 &&
               vs_get(3, VS_TYPE) == VS_HP && vs_get(1, VS_TYPE) == VS_OFF,

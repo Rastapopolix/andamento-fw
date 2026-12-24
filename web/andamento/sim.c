@@ -7,7 +7,7 @@
 #define UI_TEST_NO_MAIN 1
 #define TRK_START_TESS 1
 #include "ui_test.c"
-#include "../../firmware/src/mo_font.h"
+#include "../../tessera/firmware/src/mo_font.h"
 #include "../../platform/andamento/and_fb.c"           /* the screens: two of 128 x 64, 16 levels */
 #include "../../platform/andamento/and_ui.c"
 

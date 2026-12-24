@@ -75,7 +75,7 @@ static void and_ui_say(const char *s)
 #define AV_C(x) (AV_PID + (x))
 #define AO_C(x) (AO_PID + (x))
 #include "and_pages.c"                            /* SOUND, MOD, FX from Tessera's page table, Monomachine-style */
-#include "and_project.c"                          /* the project file (format 1: the container, settings, patterns) */
+#include "and_project.c"                          /* the project: Tessera's .tsp, Andamento's own settings in its XPID part */
 
 /* a setting of track tr (0..7): Tessera's (pid.c), a track's outputs (AO_PID + AO_*: and_out.c), or one of the
  * song-wide modules (AM_PID + AM_*, the master bus; AT_PID + AT_*, the texture engine: tr does not matter, each is the

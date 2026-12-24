@@ -1,7 +1,8 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-3.0-only
 # The MACRO engine's C++ (Plaits and stmlib in firmware/third_party/mi, and firmware/src/macro_glue.cc), in one list
-# for the three builds that compile it: platform/daisy/Makefile, web/andamento/build.sh and tests/and_tests.sh and_macro.
+# for the Daisy build (platform/daisy/Makefile; andamento-fw also web/andamento/build.sh and its tests). The plugin
+# (platform/plugin/CMakeLists.txt, 44.1 kHz) and tests/tsp_cross.sh build the same files at their own rate.
 #   sh platform/daisy/plaits_sources.sh [ROOT]           the sources, as paths from ROOT (the repo; default .)
 #   sh platform/daisy/plaits_sources.sh --flags [ROOT]   the compile flags they need (the -I paths from ROOT)
 # Plaits at Andamento's 48 kHz, tuned by the true rate (PLAITS_SAMPLE_RATE_EXACT: Plaits' own corrects for its chip's

@@ -19,11 +19,15 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+        with:
+          submodules: true                # tessera/: Tessera's core at its pinned commit
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
       - name: Install Pillow and numpy (the generated headers, the PNGs, fs_test's pitch tracker)
-        run: python -m pip install --quiet pillow numpy
+        run: |
+          sudo apt-get update && sudo apt-get install -y libharfbuzz-dev libfribidi-dev libraqm-dev
+          python -m pip install --quiet pillow numpy fonttools==4.68.0   # (Tessera's UI headers: tessera/tools/build.py)
       - name: tests/and_tests.sh
         run: tests/and_tests.sh
       - name: Logs and screens
