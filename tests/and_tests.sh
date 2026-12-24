@@ -16,7 +16,7 @@
 #   and_out       8 tracks: SOUND, MIDI, CV / gate           and_ui     both screens on every page, their layout
 #   and_pics      the generators' pictures on GEN            and_master   the master bus (tilt EQ, compressor)
 #   and_texture   the texture engine                     and_macro    the MACRO engine (Plaits, C++: needs c++)
-#   and_project   the project file: round trip, unknowns skipped, refusals, the golden tests/fixtures/andp_v1.and
+#   and_project   the project (.tsp + XPID): new, round trip, Tessera's demos, unknown pids, clamping, refusals
 #   and_voice     the shared voice stage (tessera/firmware/src/vstage.c): filter types, CUT, RES, ENV, KEY, DRIVE, VEL
 #   and_link      the panel over USB MIDI, both ends: and_link.c, and the page's seed.js (needs Node)
 #   daisy_core    the Seed's own core with its own flags, played over USB: every track's sound, tracks 5..8 out
@@ -117,8 +117,8 @@ job_and_master() { echo "== Andamento master bus: MIX 0 bit-identical, bypass, c
     build and_master and_master_test -O1 $AND && { "$OUT/and_master" || fail "and_master"; }; }
 job_and_texture() { echo "== Andamento texture engine: MIX 0 bit-identical, capture, FREEZE, DENS, AT_GRAINS bound, determinism"
     build and_texture and_texture_test -O1 $AND && { "$OUT/and_texture" || fail "and_texture"; }; }
-job_and_project() { echo "== Andamento project file: round trip, unknowns skipped, defaults, clamped, refusals, golden file"
-    build and_project and_project_test -O1 $AND && { "$OUT/and_project" tests/fixtures/andp_v1.and || fail "and_project"; }; }
+job_and_project() { echo "== Andamento project (.tsp, its settings in XPID): new, round trip, Tessera's demos, unknown pids, clamped, refused"
+    build and_project and_project_test -O1 $AND && { "$OUT/and_project" || fail "and_project"; }; }
 job_and_macro() { echo "== Andamento MACRO (eng_macro.c, Plaits): every model plays, pitch at 48 kHz, HIT, every knob, arena memory, cost"
     command -v c++ > /dev/null || { fail "no c++ (Plaits is C++)"; return; }
     local f o objs= flags; flags=$(sh platform/daisy/plaits_sources.sh --flags $T)

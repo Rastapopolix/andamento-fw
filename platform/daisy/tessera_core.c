@@ -97,7 +97,7 @@ void tessera_core_init(void)
     song.master_q12 = 4096;
     and_out_init();                              /* the tracks' outputs, tracks 5..8's start (and_out.c) */
     and_texture_init();                          /* the texture engine (and_texture.c) */
-    andp_defaults();                             /* the instrument at power-on: every track's sound, scale and sends */
+    and_project_new();                           /* the instrument at power-on: every track's sound, scale and sends */
     daisy_frame = 0;
     daisy_demo = 1;
 }
