@@ -16,7 +16,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "../firmware/src/mo_font.h"
+#include "../tessera/firmware/src/mo_font.h"
 #include "../platform/andamento/and_fb.c"
 #include "../platform/andamento/ssd1322.c"
 

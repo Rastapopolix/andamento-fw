@@ -17,11 +17,12 @@
 #   and_pics      the generators' pictures on GEN            and_master   the master bus (tilt EQ, compressor)
 #   and_texture   the texture engine                     and_macro    the MACRO engine (Plaits, C++: needs c++)
 #   and_project   the project file: round trip, unknowns skipped, refusals, the golden tests/fixtures/andp_v1.and
-#   and_voice     the shared voice stage (firmware/src/vstage.c): filter types, CUT, RES, ENV, KEY, DRIVE, VEL
+#   and_voice     the shared voice stage (tessera/firmware/src/vstage.c): filter types, CUT, RES, ENV, KEY, DRIVE, VEL
 #   and_link      the panel over USB MIDI, both ends: and_link.c, and the page's seed.js (needs Node)
 #   daisy_core    the Seed's own core with its own flags, played over USB: every track's sound, tracks 5..8 out
 #   The screens' PNGs go to build/oled (tests/oled_render.py).
-# CORE at 48 kHz (firmware/src with the tables made at MELODEE_FS=48000, as platform/daisy/Makefile makes them):
+# CORE at 48 kHz (Tessera's core and its tests, from the tessera/ submodule, with the tables made at MELODEE_FS=48000,
+# as platform/daisy/Makefile makes them; Andamento's own jobs above add platform/andamento/core_options.txt):
 #   regress       golden renders (every engine x preset, voice modes, FX, a 4-track mix) against tests/golden_48k.txt,
 #                 health (clipping, DC, level, voices freed, silence), voices and routing. (Its CPU budget counts
 #                 instructions on macOS only; elsewhere it is not checked.)
@@ -38,8 +39,10 @@ OUT=build/andamento/host
 LOG=$OUT/log
 GEN=build/andamento/gen
 CC="${CC:-cc} -ffp-contract=off -Wall -Wno-unused-function"
-CORE="-w -I$GEN -Ifirmware/src -Itests"
-AND="$CORE -DMELODEE_USB_AUDIO=1 -DMELODEE_ACCESS=0 -DMELODEE_LOOK=1 -DMELODEE_FM6=1 -DMELODEE_PHYS=1"
+T=tessera                                         # Tessera's core: the submodule (git submodule update --init)
+OPTS=$(cat platform/andamento/core_options.txt)     # Andamento's core options, as platform/daisy/Makefile builds them
+CORE="-w -I$GEN -I$T/firmware/src -I$T/platform/core -I$T/tests -Itests"   # (the core's tests: as Tessera runs them)
+AND="$CORE $OPTS -DMELODEE_USB_AUDIO=1 -DMELODEE_ACCESS=0 -DMELODEE_LOOK=1 -DMELODEE_FM6=1 -DMELODEE_PHYS=1"
 PARALLEL=${PARALLEL:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}
 QUIET=1
 PIL=0; python3 -c "import PIL" 2>/dev/null && PIL=1
@@ -64,16 +67,18 @@ WANT=${WANT:-$JOBS}
 mkdir -p "$OUT" "$LOG"
 rm -f "$LOG"/*
 start=$(date +%s)
-python3 tools/gen_scales.py --check || exit 1
+[ -f $T/tools/gen_scales.py ] || { echo "tessera/ is empty: git submodule update --init"; exit 1; }
+(cd $T && python3 tools/gen_scales.py --check) || exit 1
 sh web/andamento/build.sh --headers > "$LOG/headers.txt" 2>&1 || { cat "$LOG/headers.txt"; echo "headers FAILED"; exit 1; }
-[ -f build/gen/x0x_drum_tables.h ] || python3 tools/gen_909_tables.py build/gen/x0x_drum_tables.h > /dev/null || exit 1
+[ -f $T/build/gen/x0x_drum_tables.h ] || python3 $T/tools/gen_909_tables.py $T/build/gen/x0x_drum_tables.h > /dev/null || exit 1
 
 # ------------------------------------------------------------------- jobs ---
 # In a job: build OUT SRC FLAGS... (tests/SRC.c -> $OUT/OUT), then the commands; a failure is a line in $LOG/<job>.fail.
 fail() { echo "$1" >> "$LOG/$J.fail"; }
 build() {
-    local out=$1 src=$2; shift 2
-    $CC "$@" -o "$OUT/$out" "tests/$src.c" -lm -pthread || { fail "compile tests/$src.c"; return 1; }
+    local out=$1 src=tests/$2.c; shift 2
+    [ -f "$src" ] || src=$T/$src                   # (Andamento's own tests here, the core's in the submodule)
+    $CC "$@" -o "$OUT/$out" "$src" -lm -pthread || { fail "compile $src"; return 1; }
 }
 pngs() { [ $PIL = 0 ] || python3 tests/oled_render.py build/oled > /dev/null || fail "tests/oled_render.py"; }
 # t TITLE FLAGS... [-- ARGS...]: tests/$J.c built with FLAGS and run with ARGS
@@ -107,7 +112,7 @@ job_and_link() { echo "== Andamento panel over USB MIDI: the screens, lights and
     build and_link and_link_test -O1 $AND && { "$OUT/and_link" "$OUT/link.bin" || fail "and_link"; }
     if command -v node > /dev/null; then node tests/and_link_test.mjs "$OUT/link.bin" || fail "tests/and_link_test.mjs"; else echo "(no Node: the page's end not tested)"; fi; }
 job_daisy_core() { echo "== the Seed's core on the PC: the figure, tracks 1..4 from the page's keys and MIDI, tracks 5..8 out"
-    build daisy_core daisy_core_test -O1 -w -Ibuild/andamento/gen -Ifirmware/src -Iplatform/daisy -DMELODEE_USB_HOST=0 -DMELODEE_USB_AUDIO=0 -DMELODEE_ACCESS=0 -DMELODEE_LOOK=1 -DMELODEE_FM6=1 -DMELODEE_PHYS=1 && { "$OUT/daisy_core" || fail "daisy_core"; }; }
+    build daisy_core daisy_core_test -O1 -w -Ibuild/andamento/gen -I$T/firmware/src -I$T/platform/core -Iplatform/daisy $OPTS -DMELODEE_USB_HOST=0 -DMELODEE_USB_AUDIO=0 -DMELODEE_ACCESS=0 -DMELODEE_LOOK=1 -DMELODEE_FM6=1 -DMELODEE_PHYS=1 && { "$OUT/daisy_core" || fail "daisy_core"; }; }
 job_and_master() { echo "== Andamento master bus: MIX 0 bit-identical, bypass, compressor, release, makeup, tilt, determinism"
     build and_master and_master_test -O1 $AND && { "$OUT/and_master" || fail "and_master"; }; }
 job_and_texture() { echo "== Andamento texture engine: MIX 0 bit-identical, capture, FREEZE, DENS, AT_GRAINS bound, determinism"
@@ -116,15 +121,15 @@ job_and_project() { echo "== Andamento project file: round trip, unknowns skippe
     build and_project and_project_test -O1 $AND && { "$OUT/and_project" tests/fixtures/andp_v1.and || fail "and_project"; }; }
 job_and_macro() { echo "== Andamento MACRO (eng_macro.c, Plaits): every model plays, pitch at 48 kHz, HIT, every knob, arena memory, cost"
     command -v c++ > /dev/null || { fail "no c++ (Plaits is C++)"; return; }
-    local f o objs= flags; flags=$(sh platform/daisy/plaits_sources.sh --flags)
+    local f o objs= flags; flags=$(sh platform/daisy/plaits_sources.sh --flags $T)
     mkdir -p "$OUT/mi"
-    for f in $(sh platform/daisy/plaits_sources.sh); do      # (Plaits as platform/daisy builds it, for this computer)
+    for f in $(sh platform/daisy/plaits_sources.sh $T); do      # (Plaits as platform/daisy builds it, for this computer)
         o=$OUT/mi/$(echo "$f" | tr / _).o
         c++ -O2 -std=c++11 -fno-exceptions -fno-rtti -fno-threadsafe-statics -w $flags -c "$f" -o "$o" ||
             { fail "compile $f"; return; }
         objs="$objs $o"
     done
-    $CC -O2 $AND -DMELODEE_PLAITS=1 -c tests/macro_test.c -o "$OUT/macro_test.o" &&
+    $CC -O2 $CORE -DMELODEE_PLAITS=1 -c $T/tests/macro_test.c -o "$OUT/macro_test.o" &&
         c++ -o "$OUT/and_macro" "$OUT/macro_test.o" $objs -lm -pthread || { fail "compile tests/macro_test.c"; return; }
     "$OUT/and_macro" || fail "and_macro"
 }
@@ -134,7 +139,7 @@ job_regress() {
         tests/golden_48k.txt "$OUT/cpu_48k.txt"
 }
 job_fs_test() { echo "== sample rate: every engine in tune at 48 kHz as at 44.1 (FS, tools/gen_tables.py)"
-    python3 tests/fs_test.py "$OUT/fs" || fail "tests/fs_test.py"; }
+    (cd $T && python3 tests/fs_test.py "../$OUT/fs") || fail "tests/fs_test.py"; }
 job_gen_test() { t "GEN: each generator on its own: ranges, rests, draws per step, determinism, mutation, sections" -O2 $CORE; }
 job_chain_test() { t "FORM CHAIN: order, counts, FOLLOW / OWN, SKIP, WANDER, OFF unchanged" -O2 $CORE; }
 job_entries_test() { t "ENTRIES: tracks out and back on the phrase lines, DWELL, anchors, breakdowns, CUT / FADE, OFF unchanged" -O2 $CORE; }
@@ -142,8 +147,8 @@ job_planner_test() { t "PIECE: the planner's SHAPEs, FREE unchanged, ENERGY / En
 job_split_test() { t "SPLIT: TIMING's SPLIT on generators, STEP and drums; SPLIT 0 unchanged" -O1 $CORE; }
 job_recipes_test() { t "RECIPES: GENERATIVE.md's Krell and Long gates played" -O2 $CORE; }
 job_pid_test() { t "PARAMETER IDS: every setting numbered, ranges, get/set, frozen against tests/pid_ids.txt" -O1 $CORE -- \
-    tests/pid_ids.txt docs/PARAMETERS.md; }
-job_cord_test() { t "CORDS: the destination table (tests/cord_dests.txt), LAG, DRIFT, buses" -O1 $CORE -- tests/cord_dests.txt; }
+    $T/tests/pid_ids.txt $T/docs/PARAMETERS.md; }
+job_cord_test() { t "CORDS: the destination table (tests/cord_dests.txt), LAG, DRIFT, buses" -O1 $CORE -- $T/tests/cord_dests.txt; }
 job_help_pack_test() { t "HELP: the packed help texts expand to pid.c's" -O1 $CORE; }
 job_tables_test() { t "TABLES: the computed readouts (TIME, LFO Hz, CUTOFF, dB) equal the tables they replace" -O1 $CORE; }
 job_mod_test() { mkdir -p "$OUT/mod_demo"

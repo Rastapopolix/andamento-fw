@@ -34,7 +34,7 @@ static int32_t run(uint32_t n)                   /* n ms; the peak, Q15 */
     }
     return pk;
 }
-static void panel(uint8_t kind, uint8_t a, uint8_t b)
+static void page_in(uint8_t kind, uint8_t a, uint8_t b)
 {
     uint8_t m[8] = {0xF0, 0x7D, 0x41, 0x4E, kind, a, b, 0xF7}, p[16];
     tessera_core_usb_in(p, and_link_packets(m, 8, p));
@@ -57,19 +57,19 @@ int main(void)
     for (n = 0; tessera_core_usb_next(out); n++)
         CHECK(n < 500u, "it comes to an end");
     CHECK(n > 10u, "the panel is sent (%u messages)", n);
-    panel(AL_KEY, 0, 1); panel(AL_KEY, 0, 0);
+    page_in(AL_KEY, 0, 1); page_in(AL_KEY, 0, 0);
     for (t = 0; t < 4u; t++) {
-        panel(AL_BUTTON, AB_FUNC, 1); panel(AL_KEY, (uint8_t)t, 1); panel(AL_KEY, (uint8_t)t, 0); panel(AL_BUTTON, AB_FUNC, 0);
+        page_in(AL_BUTTON, AB_FUNC, 1); page_in(AL_KEY, (uint8_t)t, 1); page_in(AL_KEY, (uint8_t)t, 0); page_in(AL_BUTTON, AB_FUNC, 0);
         CHECK(song.sel == t, "FUNC and key %u: its track", t + 1u);
         run(9000); quiet = run(100);
-        panel(AL_KEY, 0, 1); key = run(500); panel(AL_KEY, 0, 0);
+        page_in(AL_KEY, 0, 1); key = run(500); page_in(AL_KEY, 0, 0);
         run(9000);
         midi((uint8_t)(0x90u | t), t == 3u ? 36 : 64, 100); note = run(500); midi((uint8_t)(0x80u | t), t == 3u ? 36 : 64, 0);
         printf("  track %u: quiet %d, a key %d, a MIDI note %d\n", t + 1u, quiet, key, note);
         CHECK(quiet < 300 && key > 1000 && note > 1000, "track %u: silent, then heard", t + 1u);
     }
     run(9000);
-    panel(AL_BUTTON, AB_PLAY, 1); panel(AL_BUTTON, AB_PLAY, 0);
+    page_in(AL_BUTTON, AB_PLAY, 1); page_in(AL_BUTTON, AB_PLAY, 0);
     for (k = 0, key = 0; k < 8000u; k++) {
         int32_t pk = run(1);
         key = pk > key ? pk : key;

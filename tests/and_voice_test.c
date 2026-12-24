@@ -178,6 +178,8 @@ int main(void)
     vs_set(0, VS_DRIVE, 50);
     for (k = 0; k < NENG_SHOWN; k++) {
         uint32_t e = eng_vis(k);
+        if (e == ENGI_EXT)                      /* (EXT only sends MIDI: nothing to hear) */
+            continue;
         m = play(e, 48, 110);
         CHECK(m.peak > 0 && finite_bounded(), "%s through the stage: sound, bounded (peak %.0f)", N_ENGNAME[e], m.peak);
     }
