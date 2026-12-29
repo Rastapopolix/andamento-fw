@@ -23,7 +23,8 @@
 #   and_din       MIDI on the jacks: running status, clock inside a message, SysEx, a full queue
 #   daisy_core    the Seed's own core with its own flags, played over USB: every track's sound, tracks 5..8 out
 #   family        each of Theo's FM-1 firmwares in family/ on Andamento's family host (platform/family): sound, both
-#                 screens, the controls, lights, MIDI (tests/family_test.c)
+#                 screens, the controls, lights, MIDI (tests/family_test.c); and a firmware's own, if it has them
+#                 (tests/family_<name>_test.c: Soft Wax's tempo, MIDI clock and pitch at 48 kHz)
 #   The screens' PNGs go to build/oled (tests/oled_render.py).
 # CORE at 48 kHz (Tessera's core and its tests, from the tessera/ submodule, with the tables made at MELODEE_FS=48000,
 # as platform/daisy/Makefile makes them; Andamento's own jobs above add platform/andamento/core_options.txt):
@@ -132,6 +133,10 @@ job_family() { echo "== Andamento's family host: each FM-1 firmware in family/ (
         $CC -O1 -w -Iplatform/family -Iplatform/daisy $(for i in $inc; do printf -- "-I%s " "$i"; done) -o "$OUT/family_$name" tests/family_test.c "platform/family/$name.c" $src -lm \
             || { fail "compile family $name"; continue; }
         "$OUT/family_$name" build/oled || fail "family $name"
+        [ -f "tests/family_${name}_test.c" ] || continue      # (a firmware's own checks on the host: its tempo, its pitch)
+        $CC -O1 -w -Iplatform/family -Iplatform/daisy $(for i in $inc; do printf -- "-I%s " "$i"; done) -o "$OUT/family_${name}_own" "tests/family_${name}_test.c" $src -lm \
+            || { fail "compile family_${name}_test"; continue; }
+        "$OUT/family_${name}_own" || fail "family_${name}_test"
     done
     pngs; }
 job_and_master() { echo "== Andamento master bus: MIX 0 bit-identical, bypass, compressor, release, makeup, tilt, determinism"

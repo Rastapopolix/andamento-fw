@@ -19,3 +19,6 @@
 [submodule "family/reel"]
 	path = family/reel
 	url = https://github.com/Rastapopolix/reel
+[submodule "family/softwax"]
+	path = family/softwax
+	url = https://github.com/Rastapopolix/soft-wax
