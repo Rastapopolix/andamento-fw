@@ -34,6 +34,7 @@ void fam_boot(float rate);                      /* the sample rate first: before
 void fam_key(int k, int down);                  /* FAM_KEYS */
 void fam_btn(int b, int down);                  /* FAM_B_* */
 void fam_enc(int e, int detents);               /* FAM_K_*, + clockwise */
+int fam_playing(void);                          /* the firmware's own PLAY: it can start or stop itself (REC, a wake, MIDI Start) */
 const uint8_t *fam_draw(void);                  /* the screen drawn: FAM_W x FAM_H inks */
 uint32_t fam_rgb(int ink);                      /* an ink's colour, 0xRRGGBB, as the firmware shows it now */
 const uint8_t *fam_led_keys(void);              /* FAM_KEYS lights: 0 off, 1 dim, 2 lit */

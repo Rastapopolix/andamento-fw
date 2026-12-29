@@ -103,14 +103,25 @@ int main(int argc, char **argv)
 
     tessera_core_button(AB_PLAY, 1), tessera_core_button(AB_PLAY, 0);
     run_ms(4000);
-    ok(fam.playing, "PLAY: playing");
+    ok(fam_playing(), "PLAY: playing");
     ok(heard > 1000u, "it sounds");
     ok(peak <= 1.f, "inside -1..1");
     tessera_core_draw();
     dump("play");
     tessera_core_button(AB_STOP, 1), tessera_core_button(AB_STOP, 0);
-    ok(!fam.playing, "STOP: stopped");
+    run_ms(20);                                 /* (the firmware takes PLAY in its next block) */
+    ok(!fam_playing(), "STOP: stopped");
     run_ms(200);
+    {                                           /* started by the firmware itself (here MIDI Start): STOP still stops it */
+        const uint8_t start[4] = {0x0F, 0xFA, 0, 0};
+        tessera_core_usb_in(start, 4);
+        run_ms(20);
+        ok(fam_playing(), "MIDI Start: playing, PLAY not pressed");
+        tessera_core_button(AB_STOP, 1), tessera_core_button(AB_STOP, 0);
+        run_ms(20);
+        ok(!fam_playing(), "  STOP stops it");
+        run_ms(200);
+    }
 
     for (i = 0; i < 8u; i++)                    /* every encoder turned and back: nothing breaks */
         tessera_core_enc(i, 1), tessera_core_enc(i, -1);

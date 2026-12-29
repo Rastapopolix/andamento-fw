@@ -80,6 +80,7 @@ void fam_boot(float rate)
 void fam_key(int k, int down) { ui_key(k, down); }
 void fam_btn(int b, int down) { ui_btn(b, down); }
 void fam_enc(int e, int d) { ui_enc(e, d); }
+int fam_playing(void) { return playing; }
 const uint8_t *fam_draw(void) { ui_draw(); return fb; }
 uint32_t fam_rgb(int ink) { return ui_rgb(ink & 15); }
 const uint8_t *fam_led_keys(void) { return led_key; }
