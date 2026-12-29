@@ -54,7 +54,7 @@ static const uint8_t FAM_WHITE[16] = {0, 2, 4, 6, 7, 9, 11, 12, 14, 16, 18, 19, 
 static const uint8_t FAM_BLACK[11] = {1, 3, 5, 8, 10, 13, 15, 17, 20, 22, 25};
 
 static struct {
-    uint8_t func, key_down[16], playing;        /* FUNC held; the FM-1 key each of ours pressed (255: none) */
+    uint8_t func, key_down[16];                 /* FUNC held; the FM-1 key each of ours pressed (255: none) */
     uint8_t leds[16 * 3];
 } fam;
 
@@ -155,19 +155,16 @@ void tessera_core_button(uint32_t b, uint32_t down)
     }
     f = FAM_BTN[b];
     if (b == AB_STOP) {                          /* STOP: PLAY, only to stop */
-        if (!down || !fam.playing)
+        if (!down || !fam_playing())
             return;
         f = FAM_B_PLAY;
         fam_irq_off();
         fam_press(f);
         fam_irq_on();
-        song.playing = fam.playing = 0;
         return;
     }
     if (f < 0)
         return;
-    if (f == FAM_B_PLAY && down)
-        song.playing = fam.playing ^= 1u;
     fam_irq_off();
     fam_btn(f, down != 0u);
     fam_irq_on();
@@ -253,6 +250,7 @@ void tessera_core_draw(void)
     const uint8_t *fb;
     fam_irq_off();                               /* (the firmware's UI reads what the audio changes) */
     fb = fam_draw();
+    song.playing = (uint8_t)fam_playing();      /* (for the page, and_link.c) */
     fam_irq_on();
     fam_inks(fb);
     fam_bands(fb, fam_info.page, AND_SCR_PAGE);

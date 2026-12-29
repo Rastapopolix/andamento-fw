@@ -77,6 +77,7 @@ static void cp_stir(void) { ui_stir(cp_frames * 2654435761u + 0x9E3779B9u); }
 void fam_key(int k, int down) { cp_stir(); ui_key(k, down); }
 void fam_btn(int b, int down) { cp_stir(); ui_btn(b, down); }
 void fam_enc(int e, int d) { cp_stir(); ui_enc(e, d); }
+int fam_playing(void) { return playing; }
 const uint8_t *fam_draw(void) { cp_frames++; ui_draw(); return fb; }
 uint32_t fam_rgb(int ink) { return ui_rgb(ink & 7); }
 const uint8_t *fam_led_keys(void) { return led_key; }
