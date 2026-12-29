@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: GPL-3.0-only
+# Andamento's family host on the Daisy Seed: one of Theo's FM-1 firmwares (family/<NAME>, its adapter <NAME>.c and its
+# source list <NAME>.mk here) with the board's own code, platform/daisy/main.cpp, unchanged (fam_core.c gives it
+# tessera_core.h). One firmware a build:
+#   make NAME=insular LIBDAISY_DIR=~/src/libDaisy     build/insular_daisy.bin (and .elf, .map), and the memory check
+#   make NAME=insular program-dfu                      flash it over USB (the Daisy bootloader's DFU window)
+# Needs arm-none-eabi-gcc and a built libDaisy (its own `make`), as platform/daisy.
+
+NAME ?= insular
+TARGET = $(NAME)_daisy
+APP_TYPE ?= BOOT_QSPI
+LIBDAISY_DIR ?= ../../../libDaisy
+TOP = ../..
+DAISY = ../daisy
+
+include $(NAME).mk
+CPP_SOURCES = $(DAISY)/main.cpp
+C_SOURCES = fam_core.c $(NAME).c $(addprefix $(TOP)/,$(FAM_SRC))
+C_INCLUDES = -I. -I$(DAISY) -I$(TOP)/$(FAM_INC) \
+    -I$(LIBDAISY_DIR)/Middlewares/Patched/ST/STM32_USB_Device_Library/Class/CDC/Inc   # (main.cpp: its USB state)
+# (the firmwares' warnings are checked by their own builds; a call to a function this build lacks still stops it)
+CFLAGS += -w
+C_STANDARD += -Werror=implicit-function-declaration
+
+ifneq ($(APP_TYPE),BOOT_QSPI)
+$(error platform/family: tessera_daisy.lds is the BOOT_QSPI memory map; other APP_TYPEs need their own)
+endif
+LDSCRIPT = $(DAISY)/tessera_daisy.lds
+
+SYSTEM_FILES_DIR = $(LIBDAISY_DIR)/core
+include $(SYSTEM_FILES_DIR)/Makefile
+
+# ITCM (tessera_daisy.lds includes itcm.ld): the firmware's voices (FAM_HOT, its units that run for every sample) and the
+# host's block, while they fit in 60 KB; the rest runs from QSPI through the cache
+LDFLAGS += -L$(BUILD_DIR)
+$(BUILD_DIR)/$(TARGET).elf: $(BUILD_DIR)/itcm.ld
+$(BUILD_DIR)/itcm.ld: $(NAME).mk Makefile
+	@mkdir -p $(BUILD_DIR)
+	printf '/* platform/family/Makefile: %s */\n%s\n*fam_core.o(.text.tessera_core_block)\n' "$(NAME)" \
+	    "$(foreach u,$(FAM_HOT),*$(u).o(.text .text.*))" > $@
+
+.PHONY: memcheck
+all: memcheck
+memcheck: $(BUILD_DIR)/$(TARGET).elf
+	python3 $(DAISY)/memcheck.py $<
+	@arm-none-eabi-size -A $< | awk '$$1 == ".itcm_text" { print "ITCM: " $$2 " B" }'
