@@ -16,3 +16,6 @@
 [submodule "family/rinse"]
 	path = family/rinse
 	url = https://github.com/Rastapopolix/rinse
+[submodule "family/reel"]
+	path = family/reel
+	url = https://github.com/Rastapopolix/reel
