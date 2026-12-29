@@ -50,6 +50,12 @@ jobs:
         run: |
           make -C platform/daisy LIBDAISY_DIR="$GITHUB_WORKSPACE/libDaisy" 2>&1 | tee daisy.log
           test -f platform/daisy/build/tessera_daisy.bin
+      - name: Build the family firmwares (platform/family, one build each)
+        run: |
+          for mk in platform/family/*.mk; do
+            make -C platform/family NAME="$(basename "$mk" .mk)" LIBDAISY_DIR="$GITHUB_WORKSPACE/libDaisy" 2>&1 | tail -20
+            test -f "platform/family/build/$(basename "$mk" .mk)_daisy.bin"
+          done
       - name: Memory report
         run: |
           {

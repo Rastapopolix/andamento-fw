@@ -22,6 +22,8 @@
 #   and_scan      the panel's shift registers: every input, bounce, fast turns, a panel part built
 #   and_din       MIDI on the jacks: running status, clock inside a message, SysEx, a full queue
 #   daisy_core    the Seed's own core with its own flags, played over USB: every track's sound, tracks 5..8 out
+#   family        each of Theo's FM-1 firmwares in family/ on Andamento's family host (platform/family): sound, both
+#                 screens, the controls, lights, MIDI (tests/family_test.c)
 #   The screens' PNGs go to build/oled (tests/oled_render.py).
 # CORE at 48 kHz (Tessera's core and its tests, from the tessera/ submodule, with the tables made at MELODEE_FS=48000,
 # as platform/daisy/Makefile makes them; Andamento's own jobs above add platform/andamento/core_options.txt):
@@ -49,7 +51,7 @@ PARALLEL=${PARALLEL:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}
 QUIET=1
 PIL=0; python3 -c "import PIL" 2>/dev/null && PIL=1
 
-JOBS="oled_render and_keys and_home and_out and_ui and_pics and_master and_texture and_macro and_project and_voice and_link and_scan and_din daisy_core
+JOBS="oled_render and_keys and_home and_out and_ui and_pics and_master and_texture and_macro and_project and_voice and_link and_scan and_din daisy_core family
     regress fs_test gen_test chain_test entries_test planner_test split_test recipes_test
     pid_test cord_test help_pack_test tables_test mod_test mod_spread_test fm6_test drum_test chord_test"
 WANT=
@@ -120,6 +122,18 @@ job_and_din() { echo "== Andamento MIDI on the jacks: in (running status, clock 
     build and_din and_din_test -O1 $DAISY && { "$OUT/and_din" || fail "and_din"; }; }
 job_daisy_core() { echo "== the Seed's core on the PC: the figure, tracks 1..4 from the page's keys and MIDI, tracks 5..8 out"
     build daisy_core daisy_core_test -O1 -w -Ibuild/andamento/gen -I$T/firmware/src -I$T/platform/core -Iplatform/daisy $OPTS -DMELODEE_USB_HOST=0 -DMELODEE_USB_AUDIO=0 -DMELODEE_ACCESS=0 -DMELODEE_LOOK=1 -DMELODEE_FM6=1 -DMELODEE_PHYS=1 && { "$OUT/daisy_core" || fail "daisy_core"; }; }
+job_family() { echo "== Andamento's family host: each FM-1 firmware in family/ (platform/family/<name>.mk), its sound, screens, controls"
+    mkdir -p build/oled/ppm
+    local mk name inc src
+    for mk in platform/family/*.mk; do
+        name=$(basename "$mk" .mk)
+        [ -f "family/$name/README.md" ] || { fail "family/$name is empty: git submodule update --init"; continue; }
+        inc=$(sed -n 's/^FAM_INC = //p' "$mk"); src=$(sed -n 's/^FAM_SRC = //p' "$mk")
+        $CC -O1 -w -Iplatform/family -Iplatform/daisy -I$inc -o "$OUT/family_$name" tests/family_test.c "platform/family/$name.c" $src -lm \
+            || { fail "compile family $name"; continue; }
+        "$OUT/family_$name" build/oled || fail "family $name"
+    done
+    pngs; }
 job_and_master() { echo "== Andamento master bus: MIX 0 bit-identical, bypass, compressor, release, makeup, tilt, determinism"
     build and_master and_master_test -O1 $AND && { "$OUT/and_master" || fail "and_master"; }; }
 job_and_texture() { echo "== Andamento texture engine: MIX 0 bit-identical, capture, FREEZE, DENS, AT_GRAINS bound, determinism"

@@ -1,3 +1,6 @@
 [submodule "tessera"]
 	path = tessera
 	url = https://github.com/Rastapopolix/tessera
+[submodule "family/insular"]
+	path = family/insular
+	url = https://github.com/Rastapopolix/insular
