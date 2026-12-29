@@ -10,3 +10,6 @@
 [submodule "family/ferric"]
 	path = family/ferric
 	url = https://github.com/Rastapopolix/ferric
+[submodule "family/achuma"]
+	path = family/achuma
+	url = https://github.com/Rastapopolix/achuma
