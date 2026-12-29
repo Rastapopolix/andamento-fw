@@ -1,6 +1,6 @@
 # The family host: Theo's FM-1 firmwares on Andamento
 
-Insular, Carpincho, Ferric, Achuma (and later Rinse, Reel, Soft Wax) were written for the M-Vave FM-1. Their own C
+Insular, Carpincho, Ferric, Achuma, Rinse (and later Reel, Soft Wax) were written for the M-Vave FM-1. Their own C
 (each repo's `src/`) knows nothing of the FM-1, so it can run on Andamento's board too. This folder is the host that
 does it, one firmware a build. Plan and order: tessera-notes `andamento/FAMILY_PORTS.md`.
 
@@ -9,9 +9,10 @@ does it, one firmware a build. Plan and order: tessera-notes `andamento/FAMILY_P
 | `fam.h` | What a firmware gives the host: the FM-1's buttons, knobs and 27 keys by its own ids, a 120 x 120 frame of inks, audio, MIDI |
 | `fam_core.c` | `tessera_core.h` over `fam.h`, so `platform/daisy/main.cpp`, the screens' driver, the shift registers, the jacks and the panel in the browser are the same as Tessera's build |
 | `<name>.c`, `<name>.mk` | A firmware's adapter (as its browser host, `src/web.c`) and its source list; the firmware itself is the submodule `family/<name>` |
-| `Makefile` | `make NAME=insular LIBDAISY_DIR=~/src/libDaisy`, then `make NAME=insular program-dfu` (or `NAME=carpincho`, `NAME=ferric`, `NAME=achuma`) |
+| `Makefile` | `make NAME=insular LIBDAISY_DIR=~/src/libDaisy`, then `make NAME=insular program-dfu` (or `NAME=carpincho`, `NAME=ferric`, `NAME=achuma`, `NAME=rinse`) |
 
-On board now: **Insular** (`insular.c`), **Carpincho** (`carpincho.c`), **Ferric** (`ferric.c`) and **Achuma** (`achuma.c`).
+On board now: **Insular** (`insular.c`), **Carpincho** (`carpincho.c`), **Ferric** (`ferric.c`), **Achuma** (`achuma.c`) and
+**Rinse** (`rinse.c`).
 Achuma is one unit (`src/achuma.c` includes the rest), so its adapter includes it, as its FM-1 app does; its voices and
 mix are in the section `.fam_hot`, which the Makefile puts in ITCM.
 
@@ -56,6 +57,18 @@ does not reach the tape yet.
 Achuma's pages put the dials at the top and the picture below the dotted line, as the others; HOME is the other way up
 (the players' plants at the top, LEVEL TONE DECAY ECHO at the foot), so on HOME the four knobs are on the page screen.
 PLANT's four knobs sit in its picture's corners: two on each screen. A first draft, for Theo to change.
+
+## Rinse's screens
+
+Rinse draws on the FM-1's 240 x 240 screen in 2 x 2 cells, so its adapter gives it a canvas half that size and reads the
+cells back as the family's 120 x 120 inks, a colour an ink. Rinse is one unit too: its adapter includes
+`app/rinse_ui.c`, its instrument without the FM-1, and plays the FM-1 platform's part by the names listed at the top of
+that file. CHOP and BSTEP are rings on the FM-1; here they are strips (`RN_STRIPS`, Theo's design A, 2026-12-29): the
+four knobs as dials over the encoders like any page, and on the page screen CHOP's 16 slices left to right (a column
+for each of their six bars of loudness, the bass over them, the break and the chop under them) or BSTEP's bar as a roll
+(the break's hits at the top, the notes, the 16ths at the foot). The power-on's turning logo is left out (a ring too).
+The help cards (OCT+ held) are a full FM-1 screen, through the same bands: their top and foot on the dial screen,
+the middle on the page screen. The load in CHOP's header reads 0 % (not measured here yet).
 
 ## Not yet
 

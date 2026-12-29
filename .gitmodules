@@ -13,3 +13,6 @@
 [submodule "family/achuma"]
 	path = family/achuma
 	url = https://github.com/Rastapopolix/achuma
+[submodule "family/rinse"]
+	path = family/rinse
+	url = https://github.com/Rastapopolix/rinse

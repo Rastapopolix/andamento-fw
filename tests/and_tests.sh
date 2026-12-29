@@ -129,7 +129,7 @@ job_family() { echo "== Andamento's family host: each FM-1 firmware in family/ (
         name=$(basename "$mk" .mk)
         [ -f "family/$name/README.md" ] || { fail "family/$name is empty: git submodule update --init"; continue; }
         inc=$(sed -n 's/^FAM_INC = //p' "$mk"); src=$(sed -n 's/^FAM_SRC = //p' "$mk")
-        $CC -O1 -w -Iplatform/family -Iplatform/daisy -I$inc -o "$OUT/family_$name" tests/family_test.c "platform/family/$name.c" $src -lm \
+        $CC -O1 -w -Iplatform/family -Iplatform/daisy $(for i in $inc; do printf -- "-I%s " "$i"; done) -o "$OUT/family_$name" tests/family_test.c "platform/family/$name.c" $src -lm \
             || { fail "compile family $name"; continue; }
         "$OUT/family_$name" build/oled || fail "family $name"
     done
