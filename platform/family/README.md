@@ -1,6 +1,6 @@
 # The family host: Theo's FM-1 firmwares on Andamento
 
-Insular, Carpincho, Ferric, Achuma, Rinse (and later Reel, Soft Wax) were written for the M-Vave FM-1. Their own C
+Insular, Carpincho, Ferric, Achuma, Rinse, Reel (and later Soft Wax) were written for the M-Vave FM-1. Their own C
 (each repo's `src/`) knows nothing of the FM-1, so it can run on Andamento's board too. This folder is the host that
 does it, one firmware a build. Plan and order: tessera-notes `andamento/FAMILY_PORTS.md`.
 
@@ -9,10 +9,10 @@ does it, one firmware a build. Plan and order: tessera-notes `andamento/FAMILY_P
 | `fam.h` | What a firmware gives the host: the FM-1's buttons, knobs and 27 keys by its own ids, a 120 x 120 frame of inks, audio, MIDI |
 | `fam_core.c` | `tessera_core.h` over `fam.h`, so `platform/daisy/main.cpp`, the screens' driver, the shift registers, the jacks and the panel in the browser are the same as Tessera's build |
 | `<name>.c`, `<name>.mk` | A firmware's adapter (as its browser host, `src/web.c`) and its source list; the firmware itself is the submodule `family/<name>` |
-| `Makefile` | `make NAME=insular LIBDAISY_DIR=~/src/libDaisy`, then `make NAME=insular program-dfu` (or `NAME=carpincho`, `NAME=ferric`, `NAME=achuma`, `NAME=rinse`) |
+| `Makefile` | `make NAME=insular LIBDAISY_DIR=~/src/libDaisy`, then `make NAME=insular program-dfu` (or `NAME=carpincho`, `NAME=ferric`, `NAME=achuma`, `NAME=rinse`, `NAME=reel`) |
 
-On board now: **Insular** (`insular.c`), **Carpincho** (`carpincho.c`), **Ferric** (`ferric.c`), **Achuma** (`achuma.c`) and
-**Rinse** (`rinse.c`).
+On board now: **Insular** (`insular.c`), **Carpincho** (`carpincho.c`), **Ferric** (`ferric.c`), **Achuma** (`achuma.c`),
+**Rinse** (`rinse.c`) and **Reel** (`reel.c`).
 Achuma is one unit (`src/achuma.c` includes the rest), so its adapter includes it, as its FM-1 app does; its voices and
 mix are in the section `.fam_hot`, which the Makefile puts in ITCM.
 
@@ -69,6 +69,19 @@ for each of their six bars of loudness, the bass over them, the break and the ch
 (the break's hits at the top, the notes, the 16ths at the foot). The power-on's turning logo is left out (a ring too).
 The help cards (OCT+ held) are a full FM-1 screen, through the same bands: their top and foot on the dial screen,
 the middle on the page screen. The load in CHOP's header reads 0 % (not measured here yet).
+
+## Reel's screens
+
+Reel is built as Rinse is: its adapter includes `app/reel_ui.c` (the instrument without the FM-1) and plays the FM-1
+platform's part by its names, on a 240 x 120 canvas read back as 120 x 120 dots. Reel has more colours than 16 inks
+(six reels, their dim shades, ACCENT), so each colour becomes its grey by its brightness. Its knob pages are already
+Tessera's layout (the header and four dials, the tape under them, the tabs at the foot) and go through the bands as
+they are. The deck, six rings on the FM-1, is six strips here (`RL_STRIPS`, Theo's design A, 2026-12-29): the page's
+four dials over the encoders, and on the page screen a strip a reel, each its whole loop across the screen under one
+head, so a longer loop runs past slower (the notes sounding full height, the chosen reel's thicker, worn tape with gaps,
+a frozen reel boxed). ABOUT's maker's mark (a picture) and the help cards go through the bands cut in two; the
+power-on's rings are left out. No PANEL link, USB host (crow, devices on a hub) or USB audio; one core.
+PRESETS has no flash yet, so it saves nothing.
 
 ## Not yet
 
