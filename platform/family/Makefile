@@ -34,14 +34,15 @@ LDSCRIPT = $(DAISY)/tessera_daisy.lds
 SYSTEM_FILES_DIR = $(LIBDAISY_DIR)/core
 include $(SYSTEM_FILES_DIR)/Makefile
 
-# ITCM (tessera_daisy.lds includes itcm.ld): the firmware's voices (FAM_HOT, its units that run for every sample) and the
-# host's block, while they fit in 60 KB; the rest runs from QSPI through the cache
+# ITCM (tessera_daisy.lds includes itcm.ld): the firmware's voices (FAM_HOT, its units that run for every sample; or, in a
+# firmware that is one unit, as Achuma, its functions in the section .fam_hot) and the host's block, while they fit in
+# 60 KB; the rest runs from QSPI through the cache
 LDFLAGS += -L$(BUILD_DIR)
 $(BUILD_DIR)/$(TARGET).elf: $(BUILD_DIR)/itcm.ld
 $(BUILD_DIR)/itcm.ld: $(NAME).mk Makefile
 	@mkdir -p $(BUILD_DIR)
 	printf '/* platform/family/Makefile: %s */\n%s\n*fam_core.o(.text.tessera_core_block)\n' "$(NAME)" \
-	    "$(foreach u,$(FAM_HOT),*$(u).o(.text .text.*))" > $@
+	    "$(foreach u,$(FAM_HOT),*$(u).o(.text .text.*)) *(.fam_hot .fam_hot.*)" > $@
 
 .PHONY: memcheck
 all: memcheck
