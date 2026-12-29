@@ -20,7 +20,7 @@ override BUILD_DIR = build/$(NAME)
 $(shell mkdir -p build)
 CPP_SOURCES = $(DAISY)/main.cpp
 C_SOURCES = fam_core.c $(NAME).c $(addprefix $(TOP)/,$(FAM_SRC))
-C_INCLUDES = -I. -I$(DAISY) -I$(TOP)/$(FAM_INC) \
+C_INCLUDES = -I. -I$(DAISY) $(addprefix -I$(TOP)/,$(FAM_INC)) \
     -I$(LIBDAISY_DIR)/Middlewares/Patched/ST/STM32_USB_Device_Library/Class/CDC/Inc   # (main.cpp: its USB state)
 # (the firmwares' warnings are checked by their own builds; a call to a function this build lacks still stops it)
 CFLAGS += -w
