@@ -4,3 +4,6 @@
 [submodule "family/insular"]
 	path = family/insular
 	url = https://github.com/Rastapopolix/insular
+[submodule "family/carpincho"]
+	path = family/carpincho
+	url = https://github.com/Rastapopolix/carpincho
