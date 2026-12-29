@@ -13,7 +13,7 @@
  *   DATA            SELECT, its push SEL
  *   keys 1..16      the FM-1's 16 white keys, low to high; FUNC held: its black keys
  *   GEN SEQ   SOUND ENV   MOD LFO   FX FX   PIECE ARP   MIX GLO
- *   NO HOME   YES SEL   UP EDIT   DOWN SAVE   LEFT OCT-   RIGHT OCT+   REC REC   PLAY PLAY   STOP PLAY while playing
+ *   NO HOME   YES SEL   UP EDIT   DOWN SAVE   LEFT OCT-   RIGHT OCT+   REC REC   PLAY PLAY   STOP the firmware's stop (fam_stop), else PLAY while playing
  * Not yet: saving (the first build writes nothing), crow's outputs on the CV / gate jacks, VOL. */
 #include <stdint.h>
 #include <string.h>
@@ -121,6 +121,8 @@ void tessera_core_tick_ms(void) { fam_ms++; }
 
 /* ---- the controls ---- */
 static void fam_press(int b) { fam_btn(b, 1); fam_btn(b, 0); }
+/* STOP: the firmware's own stop if it has one (fam.h), else PLAY pressed while it plays */
+__attribute__((weak)) void fam_stop(void) { fam_press(FAM_B_PLAY); }
 void tessera_core_enc(uint32_t i, int32_t n)
 {
     if (i < 8u && FAM_ENC[i] >= 0) {
@@ -157,9 +159,8 @@ void tessera_core_button(uint32_t b, uint32_t down)
     if (b == AB_STOP) {                          /* STOP: PLAY, only to stop */
         if (!down || !fam_playing())
             return;
-        f = FAM_B_PLAY;
         fam_irq_off();
-        fam_press(f);
+        fam_stop();
         fam_irq_on();
         return;
     }
