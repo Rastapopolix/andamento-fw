@@ -9,9 +9,9 @@ does it, one firmware a build. Plan and order: tessera-notes `andamento/FAMILY_P
 | `fam.h` | What a firmware gives the host: the FM-1's buttons, knobs and 27 keys by its own ids, a 120 x 120 frame of inks, audio, MIDI |
 | `fam_core.c` | `tessera_core.h` over `fam.h`, so `platform/daisy/main.cpp`, the screens' driver, the shift registers, the jacks and the panel in the browser are the same as Tessera's build |
 | `<name>.c`, `<name>.mk` | A firmware's adapter (as its browser host, `src/web.c`) and its source list; the firmware itself is the submodule `family/<name>` |
-| `Makefile` | `make NAME=insular LIBDAISY_DIR=~/src/libDaisy`, then `make NAME=insular program-dfu` (or `NAME=carpincho`) |
+| `Makefile` | `make NAME=insular LIBDAISY_DIR=~/src/libDaisy`, then `make NAME=insular program-dfu` (or `NAME=carpincho`, `NAME=ferric`) |
 
-On board now: **Insular** (`insular.c`) and **Carpincho** (`carpincho.c`).
+On board now: **Insular** (`insular.c`), **Carpincho** (`carpincho.c`) and **Ferric** (`ferric.c`).
 
 Tests: `tests/and_tests.sh family` (`tests/family_test.c`, the screens in `build/oled/family_*`). CI builds every
 firmware here for the Seed.
@@ -35,10 +35,18 @@ brightness: the main ink at 15, its dim shade below.
 | NO, YES, UP, DOWN | HOME, SEL, EDIT, SAVE |
 | LEFT, RIGHT | OCT-, OCT+ |
 | REC, PLAY | REC, PLAY |
-| STOP | PLAY, only to stop |
+| STOP | PLAY, only to stop (or the firmware's own stop, at once: Ferric's) |
 | VOL | the output level |
 
 Words on the screen still name the FM-1's buttons.
+
+## Ferric's tape
+
+Ferric is a remote for a W/ over a crow, and Andamento has no crow on a USB host yet. So its build plays Ferric as
+Ferric's browser does: with Ferric's stand-in crow and W/ (`family/ferric/web/wtape.c`) as the tape, 5 minutes at
+48 kHz in the SDRAM (28 MB). What you hear is the stand-in's output: the tape, and Ferric's voice (the white keys)
+through it. USB HOST in Ferric's settings plugs the stand-in in and out; it is on at power-on. Andamento's audio input
+does not reach the tape yet.
 
 ## Not yet
 

@@ -3,7 +3,7 @@
 /* Andamento's family host (platform/family/fam_core.c) with one of Theo's FM-1 firmwares, on the PC: what the board
  * calls (tessera_core.h), driven as main.cpp drives it.
  *   cc tests/family_test.c platform/family/<name>.c <its src files> -o family_<name>; family_<name> [dir]
- * Checks: it boots and sounds at 48 kHz within -1..1, PLAY starts it, the bands land on both screens and nothing is
+ * Checks: it boots and sounds at 48 kHz (PLAY, then a key) within -1..1, PLAY starts it, the bands land on both screens and nothing is
  * drawn outside the 120 dots, the inks are the panel's levels, Andamento's keys and buttons reach the FM-1's, the lights
  * come back, MIDI goes out as 3-byte messages. Writes dir/ppm/family_<name>_*.ppm (tests/oled_render.py). */
 #include <stdio.h>
@@ -102,9 +102,11 @@ int main(int argc, char **argv)
     ok(n == 0, "every ink a level 0..15");
 
     tessera_core_button(AB_PLAY, 1), tessera_core_button(AB_PLAY, 0);
-    run_ms(4000);
+    run_ms(3000);
+    tessera_core_key(7, 1), run_ms(500), tessera_core_key(7, 0);   /* (and a key: Ferric's tape is empty, its voice sounds) */
+    run_ms(500);
     ok(fam_playing(), "PLAY: playing");
-    ok(heard > 1000u, "it sounds");
+    ok(heard > 1000u, "it sounds (PLAY, then a key)");
     ok(peak <= 1.f, "inside -1..1");
     tessera_core_draw();
     dump("play");

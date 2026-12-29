@@ -35,6 +35,8 @@ void fam_key(int k, int down);                  /* FAM_KEYS */
 void fam_btn(int b, int down);                  /* FAM_B_* */
 void fam_enc(int e, int detents);               /* FAM_K_*, + clockwise */
 int fam_playing(void);                          /* the firmware's own PLAY: it can start or stop itself (REC, a wake, MIDI Start) */
+void fam_stop(void);                            /* optional: Andamento's STOP, at once (a firmware whose PLAY waits for the bar,
+                                                 * as Ferric's with SNAP); without it, STOP presses PLAY while it plays */
 const uint8_t *fam_draw(void);                  /* the screen drawn: FAM_W x FAM_H inks */
 uint32_t fam_rgb(int ink);                      /* an ink's colour, 0xRRGGBB, as the firmware shows it now */
 const uint8_t *fam_led_keys(void);              /* FAM_KEYS lights: 0 off, 1 dim, 2 lit */
