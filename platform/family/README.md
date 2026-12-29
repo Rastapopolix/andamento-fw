@@ -1,6 +1,6 @@
 # The family host: Theo's FM-1 firmwares on Andamento
 
-Insular, Carpincho, Ferric, Achuma, Rinse, Reel (and later Soft Wax) were written for the M-Vave FM-1. Their own C
+Insular, Carpincho, Ferric, Achuma, Rinse, Reel and Soft Wax were written for the M-Vave FM-1. Their own C
 (each repo's `src/`) knows nothing of the FM-1, so it can run on Andamento's board too. This folder is the host that
 does it, one firmware a build. Plan and order: tessera-notes `andamento/FAMILY_PORTS.md`.
 
@@ -9,14 +9,15 @@ does it, one firmware a build. Plan and order: tessera-notes `andamento/FAMILY_P
 | `fam.h` | What a firmware gives the host: the FM-1's buttons, knobs and 27 keys by its own ids, a 120 x 120 frame of inks, audio, MIDI |
 | `fam_core.c` | `tessera_core.h` over `fam.h`, so `platform/daisy/main.cpp`, the screens' driver, the shift registers, the jacks and the panel in the browser are the same as Tessera's build |
 | `<name>.c`, `<name>.mk` | A firmware's adapter (as its browser host, `src/web.c`) and its source list; the firmware itself is the submodule `family/<name>` |
-| `Makefile` | `make NAME=insular LIBDAISY_DIR=~/src/libDaisy`, then `make NAME=insular program-dfu` (or `NAME=carpincho`, `NAME=ferric`, `NAME=achuma`, `NAME=rinse`, `NAME=reel`) |
+| `Makefile` | `make NAME=insular LIBDAISY_DIR=~/src/libDaisy`, then `make NAME=insular program-dfu` (or `NAME=carpincho`, `NAME=ferric`, `NAME=achuma`, `NAME=rinse`, `NAME=reel`, `NAME=softwax`) |
 
 On board now: **Insular** (`insular.c`), **Carpincho** (`carpincho.c`), **Ferric** (`ferric.c`), **Achuma** (`achuma.c`),
-**Rinse** (`rinse.c`) and **Reel** (`reel.c`).
+**Rinse** (`rinse.c`), **Reel** (`reel.c`) and **Soft Wax** (`softwax.c`).
 Achuma is one unit (`src/achuma.c` includes the rest), so its adapter includes it, as its FM-1 app does; its voices and
 mix are in the section `.fam_hot`, which the Makefile puts in ITCM.
 
-Tests: `tests/and_tests.sh family` (`tests/family_test.c`, the screens in `build/oled/family_*`). CI builds every
+Tests: `tests/and_tests.sh family` (`tests/family_test.c`, the screens in `build/oled/family_*`; a firmware's own checks
+in `tests/family_<name>_test.c`, run after it: Soft Wax's tempo, MIDI clock and pitch at 48 kHz). CI builds every
 firmware here for the Seed.
 
 ## The screens
@@ -82,6 +83,20 @@ head, so a longer loop runs past slower (the notes sounding full height, the cho
 a frozen reel boxed). ABOUT's maker's mark (a picture) and the help cards go through the bands cut in two; the
 power-on's rings are left out. No PANEL link, USB host (crow, devices on a hub) or USB audio; one core.
 PRESETS has no flash yet, so it saves nothing.
+
+## Soft Wax's screens
+
+Soft Wax is built as Reel is: its adapter includes `app/wax_ui.c` (the instrument without the FM-1) and plays the FM-1
+platform's part by its names, with Soft Wax's look (`WAX_B`, bside.c). Its record pages (DUB, MIXER, CHORD and most of
+the rest: the record with a knob in each corner on the FM-1) are strips here (`WB_STRIPS`, Theo's design A, 2026-12-29):
+on the dial screen the page, the chord and the tempo, the row of four and the button's pages; on the page screen the bar
+laid flat, its 16 places across, a groove a line A-D with louder echoes taller and brighter, and the needle sweeping it.
+The drum pages show the kit's hits and BASS the bass's notes in B-D's place, LOOP the roots where they change, STEPS and
+BSTEP the place boxed. ECHO's picture and the lists (TIME, PERFORM, FADERS, PRESETS) are Tessera's layout already and go
+through the bands as they are. The power-on record and the maker's mark on the label are left out; the help cards go
+through the bands cut in two. No PANEL link, USB host (crow, devices on a hub) or USB audio; one core. PRESETS saves
+nothing yet. At 48 kHz the echoes' memory is 6.4 s (7 s on the FM-1), and the reverb's rooms, the spring's fall, the
+limiter's and a few filters' times are per sample, about 8 % shorter: reported, not changed.
 
 ## Not yet
 
