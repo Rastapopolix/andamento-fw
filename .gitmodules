@@ -7,3 +7,6 @@
 [submodule "family/carpincho"]
 	path = family/carpincho
 	url = https://github.com/Rastapopolix/carpincho
+[submodule "family/ferric"]
+	path = family/ferric
+	url = https://github.com/Rastapopolix/ferric
