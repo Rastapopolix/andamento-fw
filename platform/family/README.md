@@ -9,7 +9,9 @@ does it, one firmware a build. Plan and order: tessera-notes `andamento/FAMILY_P
 | `fam.h` | What a firmware gives the host: the FM-1's buttons, knobs and 27 keys by its own ids, a 120 x 120 frame of inks, audio, MIDI |
 | `fam_core.c` | `tessera_core.h` over `fam.h`, so `platform/daisy/main.cpp`, the screens' driver, the shift registers, the jacks and the panel in the browser are the same as Tessera's build |
 | `<name>.c`, `<name>.mk` | A firmware's adapter (as its browser host, `src/web.c`) and its source list; the firmware itself is the submodule `family/<name>` |
-| `Makefile` | `make NAME=insular LIBDAISY_DIR=~/src/libDaisy`, then `make NAME=insular program-dfu` |
+| `Makefile` | `make NAME=insular LIBDAISY_DIR=~/src/libDaisy`, then `make NAME=insular program-dfu` (or `NAME=carpincho`) |
+
+On board now: **Insular** (`insular.c`) and **Carpincho** (`carpincho.c`).
 
 Tests: `tests/and_tests.sh family` (`tests/family_test.c`, the screens in `build/oled/family_*`). CI builds every
 firmware here for the Seed.
