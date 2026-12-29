@@ -2,7 +2,7 @@
 # Andamento's family host on the Daisy Seed: one of Theo's FM-1 firmwares (family/<NAME>, its adapter <NAME>.c and its
 # source list <NAME>.mk here) with the board's own code, platform/daisy/main.cpp, unchanged (fam_core.c gives it
 # tessera_core.h). One firmware a build:
-#   make NAME=insular LIBDAISY_DIR=~/src/libDaisy     build/insular_daisy.bin (and .elf, .map), and the memory check
+#   make NAME=insular LIBDAISY_DIR=~/src/libDaisy     build/insular/insular_daisy.bin (and .elf, .map), and the memory check
 #   make NAME=insular program-dfu                      flash it over USB (the Daisy bootloader's DFU window)
 # Needs arm-none-eabi-gcc and a built libDaisy (its own `make`), as platform/daisy.
 
@@ -14,6 +14,10 @@ TOP = ../..
 DAISY = ../daisy
 
 include $(NAME).mk
+# each firmware its own build folder: theirs share file names (engine.c, synth.c, ui.c ..), whose objects would otherwise
+# be taken for another's. (override: libDaisy's Makefile sets BUILD_DIR = build, and its rule makes it with a plain mkdir)
+override BUILD_DIR = build/$(NAME)
+$(shell mkdir -p build)
 CPP_SOURCES = $(DAISY)/main.cpp
 C_SOURCES = fam_core.c $(NAME).c $(addprefix $(TOP)/,$(FAM_SRC))
 C_INCLUDES = -I. -I$(DAISY) -I$(TOP)/$(FAM_INC) \

@@ -54,7 +54,7 @@ jobs:
         run: |
           for mk in platform/family/*.mk; do
             make -C platform/family NAME="$(basename "$mk" .mk)" LIBDAISY_DIR="$GITHUB_WORKSPACE/libDaisy" 2>&1 | tail -20
-            test -f "platform/family/build/$(basename "$mk" .mk)_daisy.bin"
+            n=$(basename "$mk" .mk); test -f "platform/family/build/$n/${n}_daisy.bin"
           done
       - name: Memory report
         run: |
