@@ -42,8 +42,9 @@ The same way as the firmware, with the Daisy bootloader (v6.4) already on the Se
 Or `make -C platform/bench LIBDAISY_DIR=... program-dfu` with dfu-util (not installed in WSL yet).
 
 **Going back to the instrument:** flash `platform/daisy/build/tessera_daisy.bin` the same way. With the power-on chooser
-(`platform/chooser`, andamento-fw PR #32), the bench test lands in the chooser's slot (it's the address the bootloader
-starts) and leaves the eight firmwares alone: flash `platform/chooser/build/chooser.bin` back afterwards.
+on the Seed (`platform/chooser`), the bench test lands in the chooser's slot at 0x90040000, where the bootloader starts.
+It's smaller than that 256 KB slot, so the eight firmwares after it stay as they were: flash
+`platform/chooser/build/chooser.bin` back afterwards (`make -C platform/chooser program-dfu`, or the web programmer).
 
 **SWD:** the Seed3 comes without its debug header (tessera-notes `andamento/DAISY_PORT.md`, "Seed3 instead of rev 7"):
 solder one on to use your programmer. You don't need it for the bench test.
