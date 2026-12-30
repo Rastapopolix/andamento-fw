@@ -18,6 +18,7 @@
  *   MOD    LFO      LFO and LFO DEST
  *          LFO 2    LFO 2, and MACRO 1..4 (the project's cord sources)
  *          (engine) FM6's FM LFO pages, ORACLE's LFO MOD and LFO ROUTE
+ *          MODS, MTRX  the project's mods, a list and a grid (and_mods.c)
  *   FX     INS 1    FX 1 and FX 2 (the track's inserts)
  *          INS 2    FX 3 and the track's sends (one, or three in FX MODE's SPLIT)
  *          SEND 1   SEND FX 1 and 2 (the song's)
@@ -29,8 +30,8 @@
  * A cell is a pid. Most of PAGES[]' columns are one already (a track's P_*, the song's G_*); a column of FM6's or
  * ORACLE's pages is a view of the engine's patch, so it is AP_PID + page * 4 + column and goes through page_desc and
  * the page's put-back as on the FM-1. ENGINE, PRESET and FM6's operator are AN_PID + AN_*; the shared voice stage
- * is AV_PID + VS_* (and_ui.c). Not yet here: ORGANIC (its knobs have no pids), MODS and MATRIX (full-screen pages, a
- * later thread). */
+ * is AV_PID + VS_* (and_ui.c); MOD's MODS and MATRIX are AMX_PID + AC_* (and_mods.c). Not yet here: ORGANIC (its knobs
+ * have no pids). */
 
 #define AP_PID 0xD000u                           /* a column of an engine's own page: AP_PID + page * 4 + column */
 #define AN_PID 0xD800u                           /* Andamento's own: AN_PID + AN_* */
@@ -379,6 +380,14 @@ static void and_map_mod(void)
         ap_row(a, ap_find("LFO MOD"));
         ap_row(b, ap_find("LFO ROUTE"));
         and_sub_add("LFO MOD ROUTE", "POLY", a, b);
+    }
+    {                                            /* the mods (and_mods.c): a list, then a grid */
+        static const uint16_t MODS[8] = {AMX_PID + AMX_SRC, AMX_PID + AMX_MOD, AMX_PID + AMX_DST, AMX_PID + AMX_AMT,
+                                         AMX_PID + AMX_MODE, AMX_PID + AMX_THR, AMX_PID + AMX_CLK, AMX_PID + AMX_X};
+        static const uint16_t MTRX[8] = {AMX_PID + AMX_FROM, AMX_PID + AMX_TO, AMX_PID + AMX_PICK, AMX_PID + AMX_MAMT,
+                                         AMX_PID + AMX_MMODE, AMX_PID + AMX_MTHR, AMX_PID + AMX_MCLK, AMX_PID + AMX_MX};
+        and_sub_rows("MODS", "MODS", MODS, MODS + 4, 1);
+        and_sub_rows("MATRIX", "MTRX", MTRX, MTRX + 4, 1);
     }
 }
 
