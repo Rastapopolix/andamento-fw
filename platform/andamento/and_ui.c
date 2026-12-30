@@ -24,6 +24,8 @@
  *   DATA             the selected track's LEVEL; pushed and turned, the page's sub-pages
  *   keys             SCALE, CHROM, STEP or MUTE (FUNC + key 9..12), and their RGB lights: and_keys.c
  *   FUNC + UP / DOWN the keys' octave, or STEP's 16 steps shown
+ *   MOD's MODS, MTRX the project's mods as a list and as a grid (and_mods.c); YES from one to the other, FUNC held
+ *                    while SOURCE or DEST turns: a track at a time
  *   FUNC + PIECE     PROJECTS: LOAD, SAVE and AUTOSAVE on the SD card (and_files.c); again, its next tab
  *   PLAY / STOP      transport (PLAY while playing restarts) */
 
@@ -76,6 +78,18 @@ static void and_ui_say(const char *s)
 #define AV_PID 0xE400u                            /* a track's shared voice stage (firmware/src/vstage.c): AV_PID + VS_* */
 #define AV_C(x) (AV_PID + (x))
 #define AO_C(x) (AO_PID + (x))
+/* MODS and MATRIX (and_mods.c): views of the project's mods, never saved (andamento/README.md, Number claims) */
+#define AMX_PID 0xDC00u
+enum { AMX_SRC, AMX_MOD, AMX_DST, AMX_AMT, AMX_MODE, AMX_THR, AMX_CLK, AMX_X,   /* MODS: the selected mod */
+       AMX_FROM, AMX_TO, AMX_PICK, AMX_MAMT, AMX_MMODE, AMX_MTHR, AMX_MCLK, AMX_MX, AMX_NPRM };   /* MATRIX, its picked mod */
+static int and_is_amx(uint32_t pid) { return pid >= AMX_PID && pid < AMX_PID + AMX_NPRM; }
+static const param_desc_t *amx_desc(uint32_t x);
+static int32_t amx_get(uint32_t x);
+static void amx_set(uint32_t x, int32_t v);
+static const char *amx_name(uint32_t x);
+static void amx_cell(uint32_t k, uint32_t x, int hot);
+static int amx_pic(uint32_t s);
+static int amx_yes(void);
 #include "and_pages.c"                            /* SOUND, MOD, FX from Tessera's page table, Monomachine-style */
 #include "and_project.c"                          /* the project: Tessera's .tsp, Andamento's own settings in its XPID part */
 /* the PROJECTS page (and_files.c, included before and_draw) */
@@ -105,6 +119,8 @@ static const param_desc_t *and_desc(uint32_t pid, uint32_t tr)
         return am_desc(pid - AM_PID);
     if (and_is_texture(pid))
         return at_desc(pid - AT_PID);
+    if (and_is_amx(pid))
+        return amx_desc(pid - AMX_PID);
     if (and_is_vstage(pid, tr))
         return vs_desc(pid - AV_PID);
     return and_is_out(pid) ? ao_desc(pid - AO_PID) : pid >= AND_OWN_PID ? 0 : pid_desc(pid, tr < NTRK ? tr : 0);
@@ -119,6 +135,8 @@ static int32_t and_get(uint32_t pid, uint32_t tr)
         return am_get(pid - AM_PID);
     if (and_is_texture(pid))
         return at_get(pid - AT_PID);
+    if (and_is_amx(pid))
+        return amx_get(pid - AMX_PID);
     if (and_is_vstage(pid, tr))
         return vs_get(tr, pid - AV_PID);
     return and_is_out(pid) ? ao_get(pid - AO_PID, tr) : pid >= AND_OWN_PID ? 0 : pid_get(pid, tr < NTRK ? tr : 0);
@@ -135,6 +153,8 @@ static void and_set(uint32_t pid, uint32_t tr, int32_t v)
         am_set(pid - AM_PID, v);
     else if (and_is_texture(pid))
         at_set(pid - AT_PID, v);
+    else if (and_is_amx(pid))
+        amx_set(pid - AMX_PID, v);
     else if (and_is_vstage(pid, tr))
         vs_set(tr, pid - AV_PID, v);
     else if (and_is_out(pid))
@@ -153,6 +173,8 @@ static const char *and_name(uint32_t pid, uint32_t tr)   /* the setting's full n
         return am_desc(pid - AM_PID)->label;
     if (and_is_texture(pid))
         return at_desc(pid - AT_PID)->label;
+    if (and_is_amx(pid))
+        return amx_name(pid - AMX_PID);
     if (and_is_vstage(pid, tr))
         return VS_NAME[pid - AV_PID];
     if (and_is_out(pid))
@@ -251,7 +273,8 @@ static void and_turn(uint32_t pid, int32_t n)
         scale_share(&trk[AND_SEL]);
     and_ui.hot_pid = (uint16_t)pid;
     and_ui.hot_ms = fm1_ms | 1u;                 /* (0: nothing turned yet) */
-    and_ui.say_ms = 0;
+    if (!and_is_amx(pid))                        /* (MODS, MATRIX: what the mod became said in the header) */
+        and_ui.say_ms = 0;
 }
 
 /* encoder i (0..7 the grid, 8 ENERGY) turned by n detents */
@@ -377,6 +400,8 @@ static void and_button(uint32_t b, uint32_t down)
         af_yes();
     } else if (and_ui.page == AND_FILES && b == AB_NO && af_no()) {
         /* (NO took back a YES asked for: the page stays) */
+    } else if (b == AB_YES && amx_yes()) {
+        /* (MODS and MATRIX: one to the other) */
     } else if (b <= AB_MIX) {
         if (and_ui.page == b)
             and_ui.sub[b] = (uint8_t)((and_ui.sub[b] + 1u) % and_nsub(b));
@@ -573,6 +598,10 @@ static void and_draw_dials(uint32_t hot)
             pid = AND_PID_DEPTH;
             lab[0] = 'T', lab[1] = (char)('1' + i), lab[2] = 0;
         }
+        if (and_is_amx(pid) && and_ui.page != AND_HOME) {   /* (MODS, MATRIX: and_mods.c) */
+            amx_cell(i, pid - AMX_PID, (int)ishot);
+            continue;
+        }
         if (pid == PID_NONE || !(d = and_desc(pid, tr))) {
             int32_t pr = and_out_pair_of(sel);
             if (and_ui.page == AB_MIX && and_ui.sub[AB_MIX] == AND_MIX_OUT && i >= 6u && pr >= 0) {
@@ -711,6 +740,7 @@ static void and_tabs(const char *const *names, uint32_t n, uint32_t cur)
 }
 
 #include "and_pics.c"                             /* the pictures: the generators' (Tessera's Mono ones) */
+#include "and_mods.c"                             /* MODS and MATRIX, MOD's last two sub-pages */
 
 /* the picture (rows 11..51). The setting just turned: its full name, its value twice the size and its dial large.
  * Else on GEN the selected track's generator, on AMP, MOD's LFO and PIECE their own (and_pics.c). Else, until each
@@ -719,6 +749,8 @@ static void and_tabs(const char *const *names, uint32_t n, uint32_t cur)
 static void and_picture(uint32_t hot)
 {
     uint32_t tr;
+    if (and_ui.page == AB_MOD && amx_pic(and_ui.sub[AB_MOD]))   /* (MODS, MATRIX: their list and grid stay) */
+        return;
     if (hot && and_ui.hot_pid != PID_NONE) {
         const param_desc_t *d = and_desc(and_ui.hot_pid, and_ui.page == AND_HOME && and_ui.hot >= 0 ? (uint32_t)and_ui.hot
                                                                                                      : AND_SEL);
