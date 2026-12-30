@@ -7,6 +7,12 @@
 #include <math.h>
 #include "../platform/family/fam.h"
 #include "../platform/family/softwax.c"
+/* (the host's flash, fam_core.c, not built here: as with no card, nothing kept; tests/family_save_test.c checks saving) */
+int fam_flash_ok(void) { return 0; }
+int fam_flash_read(uint32_t at, void *d, uint32_t n) { (void)at, (void)d, (void)n; return -1; }
+int fam_flash_erase(uint32_t at) { (void)at; return -8; }
+int fam_flash_prog(uint32_t at, const void *s, uint32_t n) { (void)at, (void)s, (void)n; return -8; }
+void fam_flash_now(void) {}
 
 static int bad;
 static void ok(int c, const char *what) { printf("%s %s\n", c ? "ok  " : "FAIL", what); bad += !c; }
