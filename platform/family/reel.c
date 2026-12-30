@@ -7,7 +7,8 @@
  * reel_ui.c is written inside Tessera's FM-1 platform, so it is compiled here, inside this file, with this file playing
  * that platform's part by its names (the list is at the top of reel_ui.c): the time from the audio, the panel's
  * buttons, keys, encoders and lights, a 240 x 120 canvas read back as the family's 120 x 120 inks, the MIDI queues, and
- * no flash (PRESETS says so: the first build saves nothing). No USB host here (crow, devices on a hub), no USB audio, no
+ * the presets' two flash sectors (PR_LOW, PR_MAIN) kept on the SD card by the host (fam_core.c: FAMILY/REEL.SAV; no card at
+ * power-on: PRESETS says there is no flash). No USB host here (crow, devices on a hub), no USB audio, no
  * PANEL link, one core. The deck is six strips, not rings (RL_STRIPS: Theo's design A, 2026-12-29): its four dials over
  * the encoders, the strips on the page screen. The power-on's rings are left out: they would be cut in two. */
 #include <stdint.h>
@@ -158,16 +159,16 @@ static uint8_t rl_arena[153600u * 2u] SW_POOL __attribute__((aligned(16)));
 #define _resource_start rl_arena
 #define _resource_end (rl_arena + sizeof rl_arena)
 
-/* ---- the flash: none yet ---- */
+/* ---- the flash: the presets' sectors, on the card (fam.h) ---- */
 #define PR_LOW 0xF8000u
 #define PR_MAIN 0xF9000u
-static int st_read(uint32_t off, void *d, uint32_t n) { (void)off, (void)d, (void)n; return -1; }
+static int st_read(uint32_t off, void *d, uint32_t n) { return fam_flash_read(off, d, n); }
 
 #include "../../family/reel/app/reel_ui.c"
 
 static int sc_erase(uint32_t off) { (void)off; return -8; }
-static int pr_erase(uint32_t off) { (void)off; return -8; }    /* (presets.c's, the FM-1's in app.c: no flash here) */
-static int pr_prog(uint32_t off, const void *src, uint32_t n) { (void)off, (void)src, (void)n; return -8; }
+static int pr_erase(uint32_t off) { return fam_flash_erase(off); }  /* (presets.c's, the FM-1's in app.c) */
+static int pr_prog(uint32_t off, const void *src, uint32_t n) { return fam_flash_prog(off, src, n); }
 
 _Static_assert(FAM_KEYS == 27, "family/reel: the FM-1's 27 keys");
 
@@ -178,6 +179,7 @@ const fam_info_t fam_info = {
     "REEL",
     {{50, 58, 3}},
     {{0, 49, 0}, {108, 12, 52}},
+    {0xF8000u, 0xF9000u},
 };
 
 /* the canvas read back: a cell is 2 x 2 pixels; each colour becomes its grey, 16 levels by its brightness (Reel's six
@@ -206,14 +208,15 @@ static void cv_blit(uint32_t x, uint32_t y)
 }
 uint32_t fam_rgb(int ink) { const uint32_t g = (uint32_t)(ink & 15) * 17u; return g << 16 | g << 8 | g; }
 
-/* power-on as the FM-1's main.c has it, without the flash: the look, the tape cleared (app.c app_boot_storage: the FM-1's
- * pool is not zeroed), the presets' defaults (pr_boot finds no flash), the engine */
+/* power-on as the FM-1's main.c has it: the look, the tape cleared (app.c app_boot_storage: the FM-1's pool is not
+ * zeroed), the flash (the card's, read before this: fam_core.c), the presets (pr_boot: what the card kept, else the
+ * defaults), the engine */
 void fam_boot(float rate)
 {
     uint32_t j;
     (void)rate;                                 /* (RL_SR: the board's 48 kHz) */
     app_boot_settings();
-    flash_ok = 0;
+    flash_ok = (uint8_t)fam_flash_ok();
     rl_clear(); memset(rl_cur, 0, sizeof rl_cur); memset(rl_heard, 0, sizeof rl_heard);
     for (j = 0; j < RL_FRESH; j++) rl_new[j].note = 0;
     pr_boot();

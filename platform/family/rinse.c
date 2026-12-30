@@ -7,7 +7,8 @@
  * rinse_ui.c is written inside Tessera's FM-1 platform, so it is compiled here, inside this file, with this file playing
  * that platform's part by its names (the list is at the top of rinse_ui.c): the time from the audio, the panel's
  * buttons, keys, encoders and lights, a 240 x 120 canvas read back as the family's 120 x 120 inks, the MIDI queues, and
- * no flash (the scenes say NO FLASH: the first build writes nothing). CHOP and BSTEP are strips here, not rings
+ * the scenes' flash sector (0xF9000) kept on the SD card by the host (fam_core.c: FAMILY/RINSE.SAV; no card at
+ * power-on: the scenes say NO FLASH). CHOP and BSTEP are strips here, not rings
  * (RN_STRIPS: Theo's design A, 2026-12-29): their knobs as dials over the encoders, the picture on the page screen.
  * The power-on's turning logo is left out: it is a ring too, and would be cut in two. */
 #include <stdint.h>
@@ -105,14 +106,14 @@ void host_midi(uint32_t pkt)
 }
 static void midi_out_event(uint32_t pkt) { host_midi(pkt & ~0xF0u); }   /* (the cable's bits, the FM-1 host's devices: 0) */
 
-/* ---- the flash: none yet ---- */
-static int st_read(uint32_t off, void *d, uint32_t n) { (void)off, (void)d, (void)n; return -1; }
+/* ---- the flash: the scenes' sector, on the card (fam.h) ---- */
+static int st_read(uint32_t off, void *d, uint32_t n) { return fam_flash_read(off, d, n); }
 static void fm1_wdt_feed(void) {}
 
 #include "../../family/rinse/app/rinse_ui.c"
 
-static int sc_erase(uint32_t off) { (void)off; return -8; }
-static int sc_prog(uint32_t off, const void *src, uint32_t n) { (void)off, (void)src, (void)n; return -8; }
+static int sc_erase(uint32_t off) { return off == SC_AT ? fam_flash_erase(off) : -8; }
+static int sc_prog(uint32_t off, const void *src, uint32_t n) { return fam_flash_prog(off, src, n); }
 
 _Static_assert(FAM_W == C_N && FAM_KEYS == 27, "family/rinse: the FM-1's 120 cells and 27 keys");
 
@@ -122,6 +123,7 @@ const fam_info_t fam_info = {
     "RINSE",
     {{50, 58, 3}},
     {{0, 49, 0}, {108, 12, 52}},
+    {0xF9000u},
 };
 
 /* the canvas read back: a cell is 2 x 2 pixels; each colour an ink, in the order they turn up (the ground first) */
@@ -156,6 +158,7 @@ void fam_boot(float rate)
     (void)rate;                                 /* (RN_SR: the board's 48 kHz) */
     ux.bg = RGB(0, 0, 0);
     ux.theme = ux.text = ux.ink = RGB(0xFF, 0xD0, 0x20);
+    flash_ok = (uint8_t)fam_flash_ok();         /* (before the scenes are read: app_boot_state's sc_boot) */
     app_boot_state();
     boot_done = 1;                              /* (the power-on's logo is a ring: left out) */
 }

@@ -5,8 +5,8 @@
  * arcologies by Tyler Etters / Northern Information (GPL-3.0), github.com/Rastapopolix/insular.
  *
  * Compiled with Insular's engine.c synth.c ui.c out.c run.c save.c, each its own unit (as web/build.sh builds them), so
- * their names never meet the board's. This first build writes nothing: the maps' sector answers "no flash", and Insular
- * says so when SAVE is pressed (new-firmware.md section 5: the first test build writes nothing). */
+ * their names never meet the board's. The maps' sector is the FM-1's (0xF9000), kept on the SD card by the host (fam_core.c:
+ * FAMILY/INSULAR.SAV); with no card at power-on it answers "no flash", and Insular says so when SAVE is pressed. */
 #include "fam.h"
 #include "insular.h"
 #include "out.h"
@@ -27,6 +27,7 @@ const fam_info_t fam_info = {
     "INSULAR",
     {{50, 58, 3}},
     {{0, 47, 0}, {108, 12, 52}},
+    {0xF9000u},
 };
 
 const char ui_build[] = "ANDAMENTO";
@@ -65,9 +66,10 @@ uint32_t fam_midi_take(uint32_t *pkt, uint32_t max)
     return n;
 }
 
-/* the maps' sector: none yet on Andamento (0: no flash, which Insular shows) */
-int sv_host_read(uint8_t *b) { (void)b; return 0; }
-int sv_host_write(const uint8_t *b) { (void)b; return 0; }
+/* the maps' sector, the FM-1's (app/app.c SV_AT), on the card (fam.h): 0 no flash, which Insular shows */
+#define SV_AT 0xF9000u
+int sv_host_read(uint8_t *b) { return !fam_flash_read(SV_AT, b, SV_LEN); }
+int sv_host_write(const uint8_t *b) { return !fam_flash_erase(SV_AT) && !fam_flash_prog(SV_AT, b, SV_LEN); }
 
 void fam_boot(float rate)
 {

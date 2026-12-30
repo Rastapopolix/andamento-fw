@@ -6,8 +6,8 @@
  * Laurie Spiegel's Music Mouse; no code from either. github.com/Rastapopolix/carpincho.
  *
  * Compiled with Carpincho's engine.c synth.c ui.c out.c run.c, each its own unit (as web/build.sh builds them), so their
- * names never meet the board's. This first build writes nothing: the kept sector answers "no flash", and Carpincho says
- * NO FLASH when SAVE is tapped (new-firmware.md section 5: the first test build writes nothing). */
+ * names never meet the board's. The kept sector is the FM-1's (0xF9000), on the SD card by the host (fam_core.c:
+ * FAMILY/CARPINCHO.SAV); with no card at power-on it answers "no flash", which Carpincho shows when SAVE is tapped. */
 #include "fam.h"
 #include "out.h"
 #include "ui.h"
@@ -21,6 +21,7 @@ const fam_info_t fam_info = {
     "CARPINCHO",
     {{47, 61, 1}},
     {{0, 47, 0}, {108, 12, 52}},
+    {0xF9000u},
 };
 
 /* the echo's two lines and the reverb's four (SYN_MEM, 160 KB): on the board in the SDRAM, which main.cpp clears */
@@ -56,9 +57,10 @@ uint32_t fam_midi_take(uint32_t *pkt, uint32_t max)
     return n;
 }
 
-/* the kept sector (src/keep.c): none yet on Andamento (0: no flash, which Carpincho shows) */
-int kp_read(uint8_t *b, uint32_t n) { (void)b, (void)n; return 0; }
-int kp_write(const uint8_t *b, uint32_t n) { (void)b, (void)n; return 0; }
+/* the kept sector (src/keep.c), the FM-1's (app/app.c KP_AT), on the card (fam.h): 0 no flash, which Carpincho shows */
+#define KP_AT 0xF9000u
+int kp_read(uint8_t *b, uint32_t n) { return !fam_flash_read(KP_AT, b, n); }
+int kp_write(const uint8_t *b, uint32_t n) { return !fam_flash_erase(KP_AT) && !fam_flash_prog(KP_AT, b, n); }
 
 /* no crow on the USB host yet: Carpincho's CROW, JF and W/ outputs stay quiet (crow_here 0, as on an FM-1 without one) */
 void fam_boot(float rate)
