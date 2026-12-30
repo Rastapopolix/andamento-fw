@@ -10,7 +10,9 @@
  *   header    the page screen's header text clear of the 8 tracks' marks (x 88 on, the header's rows 0..8)
  * The includer defines CHECK (the tests' own) before including this. */
 
+#ifndef AL_MARKS_X                               /* (a screen with no header, as the chooser's, sets it past the edge) */
 #define AL_MARKS_X 88                            /* (and_ui.c's and_head: the 8 tracks' marks from here) */
+#endif
 
 static void and_lint_text(const char *where)
 {
