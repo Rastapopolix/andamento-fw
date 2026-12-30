@@ -79,9 +79,11 @@ CV 2 at 5 V. What is typed is echoed. `x` stops everything (silence, gates low, 
 
 ## What the calibration gives the firmware
 
-`k` ends with the numbers in the firmware's own form, for example `cv_cal[0] = {-0.412f, 6337.905f}`. Until the firmware
-reads `CVCAL.TXT` from the card (the next step, tessera-notes `andamento/DAISY_PORT.md`), they go into `cv_cal` in
-`platform/daisy/main.cpp` by hand. The two points are 1 V and 9 V, clear of the op-amp's rails. A reading more than 10 %
+`w` saves the four outputs' numbers on the card as `CVCAL.TXT`, a line each: `CV1 -0.412 6337.905` (its code at 0 V,
+its codes a volt). Andamento's firmware reads that file once at power-on (`platform/daisy/main.cpp`, `cv_cal_load`), so
+leave the card in: nothing is typed into the code. An output still marked `(nominal: not measured)`, a line that isn't
+right, or no card at power-on leaves that output at the circuit's nominal scale. `k` also prints each output's numbers
+in the code's own form (`cv_cal[0] = {-0.412f, 6337.905f}`), for the results table. The two points are 1 V and 9 V, clear of the op-amp's rails. A reading more than 10 %
 off the circuit's scale is refused: that's a wrong resistor or reference, not something to calibrate away.
 
 ## How it works
