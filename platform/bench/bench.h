@@ -79,16 +79,14 @@ static inline int bench_enc_feed(bench_enc_t *e, uint32_t a, uint32_t b)   /* th
 
 static inline int bench_cal_fit(uint32_t c1, int32_t u1, uint32_t c2, int32_t u2, bo_cal_t *cal)
 {
-    const bo_cal_t nom = BO_CAL_NOMINAL;
-    float per_v, zero;
+    bo_cal_t k;
     if (u2 <= u1 || c2 <= c1)
         return 0;
-    per_v = (float)(c2 - c1) * 1e6f / (float)(u2 - u1);
-    zero = (float)c1 - (float)u1 * 1e-6f * per_v;
-    if (per_v < nom.per_v * 0.9f || per_v > nom.per_v * 1.1f || zero < -0.1f * nom.per_v || zero > 0.1f * nom.per_v)
+    k.per_v = (float)(c2 - c1) * 1e6f / (float)(u2 - u1);
+    k.zero = (float)c1 - (float)u1 * 1e-6f * k.per_v;
+    if (!bo_cal_sane(&k))                        /* (the same test the firmware puts CVCAL.TXT's lines to) */
         return 0;
-    cal->per_v = per_v;
-    cal->zero = zero;
+    *cal = k;
     return 1;
 }
 
@@ -107,6 +105,16 @@ static inline const char *bench_fixed(int64_t v, uint32_t d, char *s, uint32_t n
         snprintf(s, n, "%s%ld.%0*ld", v < 0 && q ? "-" : "", whole, (int)d, frac);
     }
     return s;
+}
+
+/* CVCAL.TXT's line for output i (0..3): "CV1 -0.412 6337.905", what the firmware reads at power-on (board_out.h,
+ * bo_cal_parse). An output not measured is marked so, and the firmware leaves it nominal. The line's length */
+static inline int bench_cal_line(uint32_t i, const bo_cal_t *k, int measured, char *s, uint32_t n)
+{
+    char z[24], p[24];
+    bench_fixed((int64_t)(k->zero * 1e6f), 3, z, sizeof z);
+    bench_fixed((int64_t)(k->per_v * 1000.0f) * 1000, 3, p, sizeof p);
+    return snprintf(s, n, "CV%lu %s %s%s\n", (unsigned long)(i + 1u), z, p, measured ? "" : " (nominal: not measured)");
 }
 
 /* a peak 0..1 (and over) as tenths of a dB below full scale: -120.0 for silence */

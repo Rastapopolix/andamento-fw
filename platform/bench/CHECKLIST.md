@@ -111,8 +111,9 @@ The main board's CV sheet: the DAC on +5VA, its reference out, the OPA4172 at x 
 - [ ] `c 1 5`: CV 1 at about 5 V. Then `c 2 5`, `c 3 5`, `c 4 5`. Each alone moves; the others stay.
 - [ ] **Calibrate each output, with the meter on DC volts (as many digits as it has):**
       `k 1`, measure CV 1, type `r` and the reading (`r 1.0012`); it goes to about 9 V: measure, `r` again. It prints
-      that output's numbers. Then `k 2`, `k 3`, `k 4`. Then `w` saves them on the card as `CVCAL.TXT`. **Copy the four
-      `cv_cal[...]` lines into the results.** (Measure with a module's input plugged in or not, as you'll play it; the
+      that output's numbers. Then `k 2`, `k 3`, `k 4`. Then `w` saves them on the card as `CVCAL.TXT`, which Andamento's
+      firmware reads at every power-on: keep that card in the Seed. **Copy the four `cv_cal[...]` lines into the
+      results** too (if the card is ever lost, they can go in by hand). (Measure with a module's input plugged in or not, as you'll play it; the
       1k is inside the feedback loop, so it should make no difference.)
 - [ ] Check the calibration: `c 1 1`, `c 1 5`, `c 1 10`: within about 1 mV of 1, 5 and 10 V. Repeat for 2 to 4.
 - [ ] `c 1`: CV 1 steps 0, 1, 2 .. 10 V, 2 s each. With an oscillator tracking 1 V an octave on it, it plays C up in

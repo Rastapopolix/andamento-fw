@@ -2,7 +2,8 @@
  * Copyright (C) 2026 Theo Dainis */
 /* The board's outputs (platform/daisy/board_out.h), on the PC.   (run by tests/and_tests.sh)
  * Checks: the DAC8565's words (channel, store or update all, the reference command), CV to code at the nominal
- * scale (0 V, 1 V, 10 V, clamped below 0 and above the top) and with a calibration; the 595's byte (each gate on its
+ * scale (0 V, 1 V, 10 V, clamped below 0 and above the top) and with a calibration; CVCAL.TXT read (the bench's own
+ * file, by-hand variations, lines that aren't right left alone); the 595's byte (each gate on its
  * own output, CLOCK OUT, the VCF's mode); the lights (G R B order, each key and button in its place, nothing lit when
  * nothing is, the power cap with everything white, the colours' ratio kept); the power-fail warning (held 3 ms,
  * once, re-armed after half a second high, never from a stuck data line or a short chain). */
@@ -56,6 +57,30 @@ int main(void)
     CHECK(w[3] == 0x02, "frame: B's control byte %02x", w[3]);
     CHECK(w[6] == 0x04 && (w[7] << 8 | w[8]) == (int)bo_cv_code(5000, &cal[2]), "frame: C calibrated");
     CHECK(w[9] == 0x26 && (w[10] << 8 | w[11]) == 63014, "frame: D last, updating all four");
+
+    /* ---- CVCAL.TXT (the bench test's w) ---- */
+    {
+        static const char bench[] = "CV1 -0.412 6337.905\nCV2 12.000 6290.500\n"
+                                    "CV3 0.000 6301.442 (nominal: not measured)\nCV4 -3.250 6310.125\n";
+        static const char odd[] = "# by hand\r\n  cv2\t5.5   6400.25 \r\nCV1 0 9000\nCV3 1 2 3\nCV4 4\nCV9 0 6300\nCV1x 0 6300";
+        bo_cal_t c[BO_CV_PAIRS] = {BO_CAL_NOMINAL, BO_CAL_NOMINAL, BO_CAL_NOMINAL, BO_CAL_NOMINAL};
+        uint32_t got = bo_cal_parse(bench, (uint32_t)strlen(bench), c);
+        CHECK(got == 0xBu, "the bench's file: CV 1, 2, 4 taken, CV 3 (nominal) left: %x", got);
+        CHECK(c[0].zero > -0.4121f && c[0].zero < -0.4119f && c[0].per_v > 6337.90f && c[0].per_v < 6337.91f,
+              "CV 1's numbers: %f %f", c[0].zero, c[0].per_v);
+        CHECK(c[1].zero == 12.0f && c[1].per_v == 6290.5f, "CV 2's numbers");
+        CHECK(c[2].zero == nom.zero && c[2].per_v == nom.per_v, "CV 3 still nominal");
+        CHECK(c[3].zero == -3.25f && c[3].per_v == 6310.125f, "CV 4's numbers");
+        CHECK(bo_cv_code(1000, &c[0]) == 6337u,
+              "CV 1 at 1 V by its numbers: %u", bo_cv_code(1000, &c[0]));
+        got = bo_cal_parse(odd, (uint32_t)strlen(odd), c);
+        CHECK(got == 0x2u, "Windows line ends, lower case, tabs: CV 2 only: %x", got);
+        CHECK(c[1].zero == 5.5f && c[1].per_v == 6400.25f, "CV 2 by hand");
+        CHECK(c[0].per_v > 6337.0f && c[0].per_v < 6338.0f, "9000 codes a volt: off the scale, CV 1 kept");
+        CHECK(c[2].per_v == nom.per_v && c[3].zero == -3.25f, "a third number, a missing one: kept");
+        CHECK(bo_cal_parse("", 0, c) == 0u && bo_cal_parse("CV1 -9999 6300\n", 15, c) == 0u, "empty; 0 V far off");
+        CHECK(bo_cal_parse("CV1 -0.5 6300", 13, c) == 1u, "no line end at the end");
+    }
 
     /* ---- the gates ---- */
     {

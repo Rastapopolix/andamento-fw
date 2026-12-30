@@ -18,6 +18,7 @@
 #include "tessera_core.h"
 #include "board_out.h"
 #include "board_io.h"                    // the pins and the chips' drivers, shared with the bench test (platform/bench)
+#include "and_card.h"                    // (card.cpp: CVCAL.TXT, the CV outputs' calibration)
 #include "usbd_cdc.h"                    // libDaisy's USB class: usbd_mode (serial or MIDI), its state
 
 static DaisySeed hw;
@@ -107,9 +108,22 @@ static void din_run(void)
 }
 
 // CV 1..4 and gates 1..4 (board_io.h talks to the DAC8565 and the 74HCT595 on SPI6), once a millisecond from the
-// panel's timer, so a save to the card (tens of ms in the main loop) never makes a note late. The calibration is the
-// nominal circuit's until the bench test (platform/bench) has measured each output at two points and the card keeps it.
+// panel's timer, so a save to the card (tens of ms in the main loop) never makes a note late. Each output's
+// calibration is the one the bench test (platform/bench) measured and saved on the card as CVCAL.TXT, read once at
+// power-on (cv_cal_load); with no card, no file, or a line in it that isn't right, that output keeps the nominal circuit's.
 static bo_cal_t cv_cal[BO_CV_PAIRS] = {BO_CAL_NOMINAL, BO_CAL_NOMINAL, BO_CAL_NOMINAL, BO_CAL_NOMINAL};
+// Which outputs the card's file calibrated, a bit each (bit 0 = CV 1), where a debugger (SWD) can see it
+volatile uint32_t tessera_cv_cal_found;
+
+// Before the panel's timer starts (it reads cv_cal), so no note goes out half with the old numbers. A card that is put
+// in later isn't read for it: the calibration belongs to the board, and the board is calibrated before it is played
+static void cv_cal_load(void)
+{
+    char text[512];                      // (the bench's file is about 180 bytes; card.cpp copies through its own buffer)
+    int32_t n = and_card_hw_mount() ? and_card_hw_get("CVCAL.TXT", (uint8_t *)text, sizeof text) : -1;
+    if (n > 0)
+        tessera_cv_cal_found = bo_cal_parse(text, (uint32_t)n, cv_cal);
+}
 
 static void outputs_send(void)           // from the timer
 {
@@ -307,6 +321,7 @@ int main(void)
     load.Init(hw.AudioSampleRate(), hw.AudioBlockSize());
     lights_start();
     tessera_core_init();
+    cv_cal_load();                       // (the card's first use: LAST.TSP waits for the main loop)
     screens_start();
     din_start();
     panel_start(timer_1ms);              // (its timer runs MIDI and the outputs too)

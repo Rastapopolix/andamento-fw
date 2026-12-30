@@ -106,6 +106,20 @@ int main(void)
         CHECK(!bench_cal_fit(c1, 1000000, c2, 1000000, &k), "the same reading twice: refused");
         CHECK(!bench_cal_fit(c1, 2000000, c2, 18000000, &k), "twice the scale (a resistor wrong): refused");
         CHECK(!bench_cal_fit(c1, 1600000, c2, 9600000, &k), "0.6 V off at the bottom: refused");
+        /* what w writes, the firmware reads back (board_out.h): the same numbers to the third decimal */
+        {
+            char file[256];
+            int len = 0;
+            bo_cal_t m[BO_CV_PAIRS] = {{-0.412f, 6337.905f}, {12.0f, 6290.5f}, BO_CAL_NOMINAL, {-3.25f, 6310.125f}},
+                     r[BO_CV_PAIRS] = {BO_CAL_NOMINAL, BO_CAL_NOMINAL, BO_CAL_NOMINAL, BO_CAL_NOMINAL};
+            for (uint32_t i = 0; i < BO_CV_PAIRS; i++)
+                len += bench_cal_line(i, &m[i], i != 2u, file + len, (uint32_t)(sizeof file - (uint32_t)len));
+            CHECK(!strncmp(file, "CV1 -0.412 6337.905\nCV2 12.000 6290.500\nCV3 0.000 ", 47), "CVCAL.TXT: %s", file);
+            CHECK(bo_cal_parse(file, (uint32_t)len, r) == 0xBu, "read back: CV 1, 2, 4 (3 not measured)");
+            for (uint32_t i = 0; i < BO_CV_PAIRS; i++)
+                CHECK(fabsf(r[i].zero - m[i].zero) < 0.001f && fabsf(r[i].per_v - m[i].per_v) < 0.002f,
+                      "CV %u read back: %f %f", i + 1u, r[i].zero, r[i].per_v);
+        }
     }
 
     /* numbers as text, a level in dB */

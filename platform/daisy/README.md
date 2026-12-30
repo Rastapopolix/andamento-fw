@@ -144,8 +144,11 @@ libDaisy's DMA: at 1289a00, sending while its listener runs locks up (main.cpp s
 
 **CV 1..4** (tracks' CV pairs, MIX's OUT page) go to a DAC8565: 16 bits, four channels, its own 2.5 V reference, then
 x 4.16 on the board, so 0..10.4 V at 1 V an octave, 0 V at C2. A 1 V step is about 6,301 codes. Each output has a
-calibration (its code at 0 V and its codes a volt, `cv_cal` in main.cpp); for now it's the circuit's nominal one, and
-the board test kit will measure each output at two points. **Gates 1..4** are bits 0..3 of the 74HCT595 (bit 4 CLOCK
+calibration (its code at 0 V and its codes a volt, `cv_cal` in main.cpp): the board test kit (`platform/bench`, `k`
+and `w`) measures each output at two points and saves the numbers on the card as `CVCAL.TXT`, a line an output
+(`CV1 -0.412 6337.905`), and the firmware reads that once at power-on, before the outputs start (`bo_cal_parse` in
+board_out.h). No card, no file, or a line that isn't right (marked not measured, or more than 10 % off the circuit's
+scale) leaves that output at the nominal scale. Which outputs the file set is `tessera_cv_cal_found`, a bit each. **Gates 1..4** are bits 0..3 of the 74HCT595 (bit 4 CLOCK
 OUT, bits 5..7 the VCF board's mode; nothing sends those yet). Both are written once a millisecond from the panel's
 timer, not the main loop, so a save to the card never makes a note late. The 595 is written first thing at boot (it
 wakes holding anything), and the DAC's reference is switched to always on. The two chips share SPI6 but want different

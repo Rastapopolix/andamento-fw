@@ -438,8 +438,8 @@ static void sd_test(void)
         (unsigned long)(tw * 10u / 1024u), (unsigned long)(tw * 60u / 1024u + 1u));
 }
 
-// the calibration on the card: CVCAL.TXT, a line an output ("CV1 <code at 0 V> <codes a volt>"), for the firmware to
-// read once it does (until then, its numbers go in by hand: cv_cal in platform/daisy/main.cpp)
+// the calibration on the card: CVCAL.TXT, a line an output ("CV1 <code at 0 V> <codes a volt>", bench_cal_line), which
+// the firmware (platform/daisy/main.cpp) reads at power-on
 static void cal_save(void)
 {
     char line[96];
@@ -454,9 +454,7 @@ static void cal_save(void)
         return;
     }
     for (uint32_t i = 0; i < BO_CV_PAIRS; i++) {
-        int n = snprintf(line, sizeof line, "CV%lu %s %s%s\n", (unsigned long)(i + 1u),
-                         fx((int64_t)(cal[i].zero * 1e6f), 3), fx((int64_t)(cal[i].per_v * 1000.0f) * 1000, 3),
-                         cal_done[i] ? "" : " (nominal: not measured)");
+        int n = bench_cal_line(i, &cal[i], cal_done[i], line, sizeof line);
         f_write(&file, line, (UINT)n, &bw);
     }
     f_close(&file);
@@ -749,8 +747,9 @@ static void command(const char *line)
             }
             cal[cal_ch] = k, cal_done[cal_ch] = true;
             const bo_cal_t nom = BO_CAL_NOMINAL;
-            say("  CV %lu: %s codes a volt (nominal %s), %s at 0 V. Saved here until power-off; w puts all four\n"
-                "  on the card. For the firmware now: cv_cal[%lu] = {%sf, %sf} in platform/daisy/main.cpp\n",
+            say("  CV %lu: %s codes a volt (nominal %s), %s at 0 V. Kept here until power-off; w puts all four\n"
+                "  on the card as CVCAL.TXT, and the firmware reads them from there at power-on. (By hand, if ever:\n"
+                "  cv_cal[%lu] = {%sf, %sf} in platform/daisy/main.cpp)\n",
                 (unsigned long)(cal_ch + 1u), fx((int64_t)(k.per_v * 1000.0f) * 1000, 2),
                 fx((int64_t)(nom.per_v * 1000.0f) * 1000, 2), fx((int64_t)(k.zero * 1e6f), 2), (unsigned long)cal_ch,
                 fx((int64_t)(k.zero * 1e6f), 3), fx((int64_t)(k.per_v * 1000.0f) * 1000, 3));

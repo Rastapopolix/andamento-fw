@@ -8,7 +8,8 @@
  *   CV 1..4      the DAC8565's channels A..D, 0..2.5 V from its own reference, then x 4.16 (1 + 31.6k / 10k): 0 V at
  *                code 0, 10.4 V at the top. A word is 24 bits: 0 0 LD1 LD0 0 SEL1 SEL0 PD0, then 16 bits of code.
  *                Channels A, B, C are stored, D's word updates all four at once (LD 10), so a chord's notes move
- *                together. Each output's calibration is two numbers, its code at 0 V and its codes a volt.
+ *                together. Each output's calibration is two numbers, its code at 0 V and its codes a volt, measured
+ *                by the bench test and read from the card's CVCAL.TXT at power-on (bo_cal_parse).
  *   gates        one byte into the 74HCT595 (MSB first, so bit 7 lands on QH): bit 0 = QA = gate 1 .. bit 3 = gate 4,
  *                bit 4 CLOCK OUT, bits 5..7 the VCF board's mode (QF QG QH)
  *   lights       25 in a chain, each 24 bits G R B, MSB first: keys 1..16 (1..8 the bottom row, as the core numbers
@@ -31,6 +32,80 @@ typedef struct {
 } bo_cal_t;
 
 #define BO_CAL_NOMINAL {0.0f, 65535.0f * 1000.0f / (float)BO_DAC_FULL_MV}   /* about 6301 a volt */
+
+/* a calibration the circuit could have: within 10 % of the nominal scale, its 0 V within 10 % of a volt of code 0
+ * (anything further off is a wrong reading or a fault on the board, not a part's tolerance) */
+static inline int bo_cal_sane(const bo_cal_t *cal)
+{
+    const bo_cal_t nom = BO_CAL_NOMINAL;
+    return cal->per_v >= nom.per_v * 0.9f && cal->per_v <= nom.per_v * 1.1f && cal->zero >= -0.1f * nom.per_v &&
+           cal->zero <= 0.1f * nom.per_v;
+}
+
+/* a number as "-0.412" or "6337.905" at t[*i], in millionths; 0 if there's none there (*i moved past it if there is) */
+static inline int bo_cal_number(const char *t, uint32_t n, uint32_t *i, int64_t *micro)
+{
+    int64_t v = 0, scale = 1000000;
+    uint32_t k = *i, digits = 0;
+    int neg = 0, point = 0;
+    if (k < n && (t[k] == '-' || t[k] == '+'))
+        neg = t[k++] == '-';
+    for (; k < n; k++) {
+        if (t[k] == '.' && !point)
+            point = 1;
+        else if (t[k] >= '0' && t[k] <= '9') {
+            if (digits++ > 12u)                  /* (longer than any calibration: not one) */
+                return 0;
+            if (!point)
+                v = v * 10 + (t[k] - '0');
+            else if (scale > 1)
+                scale /= 10, v = v * 10 + (t[k] - '0');
+        } else
+            break;
+    }
+    if (!digits)
+        return 0;
+    *micro = (neg ? -v : v) * scale;
+    *i = k;
+    return 1;
+}
+
+/* CVCAL.TXT, as the bench test (platform/bench, its w) writes it: a line an output, "CV1 <code at 0 V> <codes a volt>".
+ * Each line that reads whole and is sane (bo_cal_sane) replaces that output's calibration; a line with anything after
+ * the two numbers (the bench's "(nominal: not measured)") or one that's off the scale leaves it as it was. Returns a
+ * bit an output taken (bit 0 = CV 1) */
+static inline uint32_t bo_cal_parse(const char *t, uint32_t n, bo_cal_t cal[BO_CV_PAIRS])
+{
+    uint32_t i = 0, taken = 0;
+    while (i < n) {
+        uint32_t end = i, ch;
+        int64_t a, b;
+        bo_cal_t k;
+        while (end < n && t[end] != '\n')
+            end++;
+        while (i < end && (t[i] == ' ' || t[i] == '\t'))
+            i++;
+        if (end - i >= 3u && (t[i] | 0x20) == 'c' && (t[i + 1] | 0x20) == 'v' && t[i + 2] >= '1' &&
+            t[i + 2] < (char)('1' + BO_CV_PAIRS) && (i + 3u == end || t[i + 3] == ' ' || t[i + 3] == '\t')) {
+            ch = (uint32_t)(t[i + 2] - '1'), i += 3;
+            while (i < end && (t[i] == ' ' || t[i] == '\t'))
+                i++;
+            if (bo_cal_number(t, end, &i, &a) && i < end && (t[i] == ' ' || t[i] == '\t')) {
+                while (i < end && (t[i] == ' ' || t[i] == '\t'))
+                    i++;
+                if (bo_cal_number(t, end, &i, &b)) {
+                    while (i < end && (t[i] == ' ' || t[i] == '\t' || t[i] == '\r'))
+                        i++;
+                    k.zero = (float)a * 1e-6f, k.per_v = (float)b * 1e-6f;
+                    if (i == end && bo_cal_sane(&k))
+                        cal[ch] = k, taken |= 1u << ch;
+                }
+            }
+        }
+        i = end + 1u;
+    }
+    return taken;
+}
 
 /* the 24-bit word for channel ch (0..3 = A..D): stored only, or (last) stored and all four updated */
 static inline uint32_t bo_dac_word(uint32_t ch, uint32_t code, int update_all)
