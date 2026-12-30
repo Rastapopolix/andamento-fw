@@ -18,9 +18,11 @@ include $(NAME).mk
 # be taken for another's. (override: libDaisy's Makefile sets BUILD_DIR = build, and its rule makes it with a plain mkdir)
 override BUILD_DIR = build/$(NAME)
 $(shell mkdir -p build)
-CPP_SOURCES = $(DAISY)/main.cpp
-C_SOURCES = fam_core.c $(NAME).c $(addprefix $(TOP)/,$(FAM_SRC))
-C_INCLUDES = -I. -I$(DAISY) $(addprefix -I$(TOP)/,$(FAM_INC)) \
+# the board's SD card (card.cpp, as Andamento's own build): the firmware's flash is kept there (fam_core.c). FatFs's long
+# names need its code page's tables, which libdaisy.a leaves out
+CPP_SOURCES = $(DAISY)/main.cpp $(DAISY)/card.cpp
+C_SOURCES = fam_core.c $(NAME).c $(addprefix $(TOP)/,$(FAM_SRC)) $(LIBDAISY_DIR)/Middlewares/Third_Party/FatFs/src/option/ccsbcs.c
+C_INCLUDES = -I. -I$(DAISY) -I../andamento $(addprefix -I$(TOP)/,$(FAM_INC)) \
     -I$(LIBDAISY_DIR)/Middlewares/Patched/ST/STM32_USB_Device_Library/Class/CDC/Inc   # (main.cpp: its USB state)
 # (the firmwares' warnings are checked by their own builds; a call to a function this build lacks still stops it)
 CFLAGS += -w

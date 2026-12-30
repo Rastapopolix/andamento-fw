@@ -27,7 +27,8 @@
 #   daisy_core    the Seed's own core with its own flags, played over USB: every track's sound, tracks 5..8 out
 #   family        each of Theo's FM-1 firmwares in family/ on Andamento's family host (platform/family): sound, both
 #                 screens, the controls, lights, MIDI (tests/family_test.c); and a firmware's own, if it has them
-#                 (tests/family_<name>_test.c: Soft Wax's tempo, MIDI clock and pitch at 48 kHz)
+#                 (tests/family_<name>_test.c: Soft Wax's tempo, MIDI clock and pitch at 48 kHz); each one's flash kept on
+#                 the SD card (tests/family_save_test.c: a fresh card, the next power-on, no card, a damaged file)
 #   The screens' PNGs go to build/oled (tests/oled_render.py).
 # CORE at 48 kHz (Tessera's core and its tests, from the tessera/ submodule, with the tables made at MELODEE_FS=48000,
 # as platform/daisy/Makefile makes them; Andamento's own jobs above add platform/andamento/core_options.txt):
@@ -138,6 +139,12 @@ job_family() { echo "== Andamento's family host: each FM-1 firmware in family/ (
         $CC -O1 -w -Iplatform/family -Iplatform/daisy $(for i in $inc; do printf -- "-I%s " "$i"; done) -o "$OUT/family_$name" tests/family_test.c "platform/family/$name.c" $src -lm \
             || { fail "compile family $name"; continue; }
         "$OUT/family_$name" build/oled || fail "family $name"
+        # its flash on the SD card: a fresh card, the same card at the next power-on, no card, a damaged file
+        $CC -O1 -w -Iplatform/family -Iplatform/daisy $(for i in $inc; do printf -- "-I%s " "$i"; done) -o "$OUT/family_${name}_save" tests/family_save_test.c "platform/family/$name.c" $src -lm \
+            || { fail "compile family_save $name"; continue; }
+        for ph in first again none damaged; do
+            "$OUT/family_${name}_save" $ph "$OUT/family_${name}.sav" || fail "family_save $name $ph"
+        done
         [ -f "tests/family_${name}_test.c" ] || continue      # (a firmware's own checks on the host: its tempo, its pitch)
         $CC -O1 -w -Iplatform/family -Iplatform/daisy $(for i in $inc; do printf -- "-I%s " "$i"; done) -o "$OUT/family_${name}_own" "tests/family_${name}_test.c" $src -lm \
             || { fail "compile family_${name}_test"; continue; }

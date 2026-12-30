@@ -5,9 +5,9 @@
  * two cacti and keeping the seedlings you like. github.com/Rastapopolix/achuma.
  *
  * Achuma is one unit (src/achuma.c includes the rest), so it is compiled here, inside this file, as app/app.c does on
- * the FM-1: its EXPORT()s made static, so none of its names meet the board's. This first build writes nothing: the
- * garden's place answers "none", and Achuma says CAN'T SAVE HERE when SAVE is tapped (new-firmware.md section 5: the
- * first test build writes nothing). */
+ * the FM-1: its EXPORT()s made static, so none of its names meet the board's. The garden's place is the FM-1's sector
+ * (0xF9000), kept on the SD card by the host (fam_core.c: FAMILY/ACHUMA.SAV); with no card at power-on it answers
+ * "none", and Achuma says CAN'T SAVE HERE when SAVE is tapped. */
 #include "fam.h"
 
 /* Achuma's hooks (src/achuma.c, the top), as app/app.c sets them for the FM-1:
@@ -41,6 +41,7 @@ const fam_info_t fam_info = {
     "ACHUMA",
     {{50, 58, 3}},
     {{0, 49, 0}, {108, 12, 52}},
+    {0xF9000u},
 };
 
 /* MIDI out: Achuma's notes and clock come from the audio (src/midi.c); the main loop sends them on, as USB packets */
@@ -75,12 +76,34 @@ static volatile uint32_t ach_t;
 static float ach_rate = 48000.f;
 static uint32_t ach_ms(void) { return (uint32_t)((float)ach_t * (1000.f / ach_rate)); }
 
+/* the garden's place, the FM-1's (app/app.c AC_SECTOR), on the card (fam.h). Achuma asks for it to be written when it is
+ * ready (save_due: stopped, and quiet a moment), as its FM-1 app's main loop and its browser page do; it says SAVED or
+ * NOT SAVED once the card has it, or hasn't */
+#define ACH_AT 0xF9000u
+static uint8_t ach_saving;
+void fam_card(void)
+{
+    if (ach_saving || !save_due())
+        return;
+    if (fam_flash_erase(ACH_AT) || fam_flash_prog(ACH_AT, save_buf(), SAVE_N)) {
+        save_done(0);
+        return;
+    }
+    ach_saving = 1;
+    fam_flash_now();
+}
+void fam_card_done(int ok)
+{
+    if (ach_saving)
+        ach_saving = 0, save_done(ok);
+}
+
 void fam_boot(float rate)
 {
     ach_rate = rate;
     boot(rate, 0x41434855u);                    /* ("ACHU") the tunes are drawn again at the first touch: ach_stir */
     new_tunes(0x9E3779B9u);
-    (void)save_open(0);                         /* no place for the garden yet: SAVE says so */
+    (void)save_open(fam_flash_ok() && !fam_flash_read(ACH_AT, save_buf(), SAVE_N));   /* (no card: SAVE says so) */
     crow_is(0, 0);                              /* no USB host: crow, JF and W/ stay quiet, as on an FM-1 without one */
     power_is(4);                                /* (on USB power) */
 }

@@ -82,7 +82,7 @@ four dials over the encoders, and on the page screen a strip a reel, each its wh
 head, so a longer loop runs past slower (the notes sounding full height, the chosen reel's thicker, worn tape with gaps,
 a frozen reel boxed). ABOUT's maker's mark (a picture) and the help cards go through the bands cut in two; the
 power-on's rings are left out. No PANEL link, USB host (crow, devices on a hub) or USB audio; one core.
-PRESETS has no flash yet, so it saves nothing.
+PRESETS saves to the SD card (below).
 
 ## Soft Wax's screens
 
@@ -95,12 +95,38 @@ The drum pages show the kit's hits and BASS the bass's notes in B-D's place, LOO
 BSTEP the place boxed. ECHO's picture and the lists (TIME, PERFORM, FADERS, PRESETS) are Tessera's layout already and go
 through the bands as they are. The power-on record and the maker's mark on the label are left out; the help cards go
 through the bands cut in two. No PANEL link, USB host (crow, devices on a hub) or USB audio; one core. PRESETS saves
-nothing yet. At 48 kHz the echoes' memory is 6.4 s (7 s on the FM-1), and the reverb's rooms, the spring's fall, the
+to the SD card (below). At 48 kHz the echoes' memory is 6.4 s (7 s on the FM-1), and the reverb's rooms, the spring's fall, the
 limiter's and a few filters' times are per sample, about 8 % shorter: reported, not changed.
+
+## Saving: the SD card
+
+Each firmware saves as it does on the FM-1, into its flash sectors at the FM-1's addresses (`fam_info.flash`): Insular's
+maps, Carpincho's and Ferric's kept sector, Achuma's garden, Rinse's scenes, Reel's and Soft Wax's presets (two sectors
+each), and the FM-1's own settings each keeps beside them. Here those sectors live in memory (`fam_core.c`, behind
+`fam_flash_read` / `_erase` / `_prog` in `fam.h`) and are kept on the SD card as one file a firmware:
+
+    FAMILY/INSULAR.SAV   FAMILY/CARPINCHO.SAV   FAMILY/FERRIC.SAV   FAMILY/ACHUMA.SAV
+    FAMILY/RINSE.SAV     FAMILY/REEL.SAV        FAMILY/SOFTWAX.SAV
+
+- **Power-on:** the card is read before the firmware boots, so it finds its saves as it would in its flash.
+- **A save:** the firmware writes its flash at once (and says SAVED, as on the FM-1); the card gets the file a quarter of
+  a second after the last write, from the main loop, never the audio's. Through `and_card.c`'s `ac_save`: a power cut
+  or a card pulled out mid-write leaves the last whole file. Achuma asks for its writes (`save_due`) and hears back
+  (`save_done`) once the card has it, as its browser page does.
+- **No card at power-on:** the firmware has no flash and says so (NO FLASH, NOT SAVED, CAN'T SAVE HERE), as an FM-1 with
+  an unknown flash part does; a card put in later is never written, so a save made without a card can't replace the
+  card's own. Power off, put the card in, power on.
+- **A card pulled out, or full:** the page screen says NO CARD or NOT ON CARD at its top right; the host tries again every
+  3 s, and says ON CARD once it went through.
+- **A damaged file** (its CRC wrong, or from a build that keeps more sectors): no flash, the page screen says SAVE
+  DAMAGED, and the file is left as it is, for a computer.
+- The file: `"FAMS"`, u32 the sectors' bytes, u32 a count of writes, u32 0, the sectors in `fam_info.flash`'s order
+  (erased bytes 0xFF), and a CRC-32 (zlib's) of all before it. A computer can back it up or copy it to another card.
+- Tested on the PC (`tests/family_save_test.c`, each firmware: its own save through the panel, the next power-on reading
+  it back, no card, a damaged file, a card pulled out, a write cut short); not on a board yet.
 
 ## Not yet
 
-- Saving: the first build writes nothing (the firmware says so when asked to save). Next, a QSPI sector per firmware.
 - crow's outputs on Andamento's CV / gate jacks (tracks 5-8's), and the USB host (crow, MIDI devices).
 - A browser build of a family firmware on Andamento's page (today the page plays the board itself, over USB).
 - Untested on a board: the Seed3 has not run it yet.
