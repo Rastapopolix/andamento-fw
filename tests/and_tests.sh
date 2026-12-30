@@ -23,6 +23,7 @@
 #   and_link      the panel over USB MIDI, both ends: and_link.c, and the page's seed.js (needs Node)
 #   and_scan      the panel's shift registers: every input, bounce, fast turns, a panel part built
 #   and_din       MIDI on the jacks: running status, clock inside a message, SysEx, a full queue
+#   board_out     the board's CV DAC words, gate byte, lights and power-fail warning (platform/daisy/board_out.h)
 #   daisy_core    the Seed's own core with its own flags, played over USB: every track's sound, tracks 5..8 out
 #   family        each of Theo's FM-1 firmwares in family/ on Andamento's family host (platform/family): sound, both
 #                 screens, the controls, lights, MIDI (tests/family_test.c); and a firmware's own, if it has them
@@ -54,7 +55,7 @@ PARALLEL=${PARALLEL:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}
 QUIET=1
 PIL=0; python3 -c "import PIL" 2>/dev/null && PIL=1
 
-JOBS="oled_render and_keys and_home and_out and_ui and_pics and_master and_texture and_macro and_project and_files and_voice and_link and_scan and_din daisy_core family
+JOBS="oled_render and_keys and_home and_out and_ui and_pics and_master and_texture and_macro and_project and_files and_voice and_link and_scan and_din board_out daisy_core family
     regress fs_test gen_test chain_test entries_test planner_test split_test recipes_test
     pid_test cord_test help_pack_test tables_test mod_test mod_spread_test fm6_test drum_test chord_test"
 WANT=
@@ -124,6 +125,8 @@ job_and_scan() { echo "== Andamento's shift registers: every input to its contro
     build and_scan and_scan_test -O1 $DAISY && { "$OUT/and_scan" || fail "and_scan"; }; }
 job_and_din() { echo "== Andamento MIDI on the jacks: in (running status, clock inside, SysEx), out (order, a full queue)"
     build and_din and_din_test -O1 $DAISY && { "$OUT/and_din" || fail "and_din"; }; }
+job_board_out() { echo "== Andamento's board outputs: the DAC8565's words, CV to code, the 595's byte, the lights, the power-fail warning"
+    build board_out board_out_test -O1 -Wall && { "$OUT/board_out" || fail "board_out"; }; }
 job_daisy_core() { echo "== the Seed's core on the PC: the figure, tracks 1..4 from the page's keys and MIDI, tracks 5..8 out"
     build daisy_core daisy_core_test -O1 -w -Ibuild/andamento/gen -I$T/firmware/src -I$T/platform/core -Iplatform/daisy $OPTS -DMELODEE_USB_HOST=0 -DMELODEE_USB_AUDIO=0 -DMELODEE_ACCESS=0 -DMELODEE_LOOK=1 -DMELODEE_FM6=1 -DMELODEE_PHYS=1 && { "$OUT/daisy_core" || fail "daisy_core"; }; }
 job_family() { echo "== Andamento's family host: each FM-1 firmware in family/ (platform/family/<name>.mk), its sound, screens, controls"
