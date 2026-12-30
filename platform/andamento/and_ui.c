@@ -24,6 +24,7 @@
  *   DATA             the selected track's LEVEL; pushed and turned, the page's sub-pages
  *   keys             SCALE, CHROM, STEP or MUTE (FUNC + key 9..12), and their RGB lights: and_keys.c
  *   FUNC + UP / DOWN the keys' octave, or STEP's 16 steps shown
+ *   FUNC + PIECE     PROJECTS: LOAD, SAVE and AUTOSAVE on the SD card (and_files.c); again, its next tab
  *   PLAY / STOP      transport (PLAY while playing restarts) */
 
 #define AND_NENC 8
@@ -33,6 +34,7 @@ enum { AB_GEN, AB_SOUND, AB_MOD, AB_FX, AB_PIECE, AB_MIX, AB_FUNC, AB_NO, AB_YES
        AB_REC, AB_PLAY, AB_STOP, AB_COUNT };
 
 #define AND_HOME 6                               /* the page after the 6 buttons' (and_home.c) */
+#define AND_FILES 7                              /* PROJECTS, FUNC + PIECE (and_files.c) */
 #define AND_OWN_PID 0xE000u                      /* Andamento's own settings' namespaces from here (AM_, AT_, AV_, AO_ ..;
                                                   * pid.c's below, and_pages.c's views AP_ AN_ at 0xD000) */
 
@@ -76,6 +78,14 @@ static void and_ui_say(const char *s)
 #define AO_C(x) (AO_PID + (x))
 #include "and_pages.c"                            /* SOUND, MOD, FX from Tessera's page table, Monomachine-style */
 #include "and_project.c"                          /* the project: Tessera's .tsp, Andamento's own settings in its XPID part */
+/* the PROJECTS page (and_files.c, included before and_draw) */
+static void af_open(void);
+static void af_tab(int32_t d);
+static void af_yes(void);
+static int af_no(void);
+static void af_enc(uint32_t i, int32_t n);
+static void af_push(uint32_t i);
+static void af_draw(void);
 
 /* a setting of track tr (0..7): Tessera's (pid.c), a track's outputs (AO_PID + AO_*: and_out.c), or one of the
  * song-wide modules (AM_PID + AM_*, the master bus; AT_PID + AT_*, the texture engine: tr does not matter, each is the
@@ -252,6 +262,8 @@ static void and_enc(uint32_t i, int32_t n)
         and_turn(AND_PID_ENERGY, n * 2);
         and_ui.hot = -1;
         and_keys.energy_ms = fm1_ms | 1u;        /* (the keys show it) */
+    } else if (and_ui.page == AND_FILES) {
+        af_enc(i, n);
     } else if (and_ui.page == AND_HOME) {
         and_home_enc(i, n, 0);
     } else if (i < AND_NENC && and_ui.cell[i] != PID_NONE) {
@@ -265,6 +277,10 @@ static void and_enc_push(uint32_t i)
     uint32_t pid;
     const param_desc_t *d;
     and_cells();
+    if (and_ui.page == AND_FILES && i < AND_NENC) {
+        af_push(i);
+        return;
+    }
     if (and_ui.page == AND_HOME && i < AND_NENC) {
         and_home_enc(i, 0, 1);
         return;
@@ -291,6 +307,10 @@ static void and_data(int32_t n)
     if (!n)
         return;
     and_cells();
+    if (and_ui.page == AND_FILES) {              /* (PROJECTS: the list, or the letter being typed) */
+        af_enc(AND_NENC, n);
+        return;
+    }
     if (and_ui.data_down) {
         uint32_t p = and_ui.page, k;
         and_ui.data_turned = 1;
@@ -349,7 +369,15 @@ static void and_button(uint32_t b, uint32_t down)
     and_ui.held[b] = (uint8_t)down;
     if (!down)
         return;
-    if (b <= AB_MIX) {
+    if (b == AB_PIECE && and_ui.held[AB_FUNC]) {
+        af_open();
+    } else if (and_ui.page == AND_FILES && (b == AB_UP || b == AB_DOWN) && !and_ui.held[AB_FUNC]) {
+        af_tab(b == AB_UP ? -1 : 1);
+    } else if (and_ui.page == AND_FILES && b == AB_YES) {
+        af_yes();
+    } else if (and_ui.page == AND_FILES && b == AB_NO && af_no()) {
+        /* (NO took back a YES asked for: the page stays) */
+    } else if (b <= AB_MIX) {
         if (and_ui.page == b)
             and_ui.sub[b] = (uint8_t)((and_ui.sub[b] + 1u) % and_nsub(b));
         and_ui.page = (uint8_t)b;
@@ -748,11 +776,17 @@ static void and_picture(uint32_t hot)
 /* a moment ago (t from fm1_ms | 1, 0 never): the setting turned and a word said show for 1.2 s */
 static int and_recent(uint32_t t) { return t && (uint32_t)(fm1_ms + 1u - t) < 1201u; }
 
+#include "and_files.c"                            /* PROJECTS: the SD card's projects, LOAD, SAVE, AUTOSAVE */
+
 static void and_draw(void)
 {
     char t[24], eng[8];
     uint32_t ta = 0, hot = (uint32_t)and_recent(and_ui.hot_ms), say = (uint32_t)and_recent(and_ui.say_ms);
     uint32_t sel = AND_SEL, p = and_ui.page, s = p < 6u ? and_ui.sub[p] : 0u;
+    if (p == AND_FILES) {
+        af_draw();
+        return;
+    }
     and_text_log_reset();                        /* (the tests' lint: the text of this draw only) */
     and_cells();
     and_draw_dials(hot);
@@ -797,7 +831,8 @@ static void and_draw(void)
 /* the LEDs: bit b = button b lit; the keys: 16 x RGB, 0..255 a channel (and_keys.c) */
 static uint32_t and_led_buttons(void)
 {
-    uint32_t m = and_ui.page < AND_HOME ? 1u << and_ui.page : 0u, b;   /* (HOME: no page lit) */
+    uint32_t m = and_ui.page < AND_HOME ? 1u << and_ui.page : and_ui.page == AND_FILES ? 1u << AB_PIECE : 0u, b;
+                                                 /* (HOME: no page lit; PROJECTS: PIECE) */
     for (b = AB_FUNC; b < AB_COUNT; b++)
         if (and_ui.held[b])
             m |= 1u << b;

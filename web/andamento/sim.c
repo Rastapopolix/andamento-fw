@@ -10,6 +10,7 @@
 #include "../../tessera/firmware/src/mo_font.h"
 #include "../../platform/andamento/and_fb.c"           /* the screens: two of 128 x 64, 16 levels */
 #include "../../platform/andamento/and_ui.c"
+#include "../../platform/andamento/and_card_ram.c"    /* the SD card, in memory: gone with the page */
 
 #include "sim_demos.h"                       /* (web/andamento/build.sh: demos/still-tide.tsp, koto-garden.tsp) */
 
@@ -37,6 +38,7 @@ static void web_power_on(void)
     song.master_q12 = 2048;
     and_out_init();                              /* the tracks' outputs, tracks 5..8's start (and_out.c) */
     and_texture_init();                          /* the texture engine (and_texture.c) */
+    and_files_boot();                            /* (the card, at the first millisecond) */
     web_booted = 1;
 }
 EXPORT void web_boot(void)
@@ -68,6 +70,7 @@ static void web_ms(void)
             ring[i + 1u] = (float)o[2u * k + 1u] * (1.0f / 32768.0f);
         }
     }
+    and_files_poll();                            /* (the card's work: a save or load asked for, the autosave) */
 }
 
 static float out_l[1024], out_r[1024];

@@ -12,9 +12,11 @@ LIBDAISY_DIR ?= ../../../libDaisy
 TESSERA = ../../tessera
 GEN = build/gen
 
-CPP_SOURCES = main.cpp
-C_SOURCES = tessera_core.c
-C_INCLUDES = -I$(GEN) -I$(TESSERA)/firmware/src -I$(TESSERA)/platform/core -I. \
+CPP_SOURCES = main.cpp card.cpp
+# FatFs's long names (card.cpp: a project's name is its file's) need its code page's tables, which libdaisy.a leaves out
+C_SOURCES_FATFS = $(LIBDAISY_DIR)/Middlewares/Third_Party/FatFs/src/option/ccsbcs.c
+C_SOURCES = tessera_core.c $(C_SOURCES_FATFS)
+C_INCLUDES = -I$(GEN) -I$(TESSERA)/firmware/src -I$(TESSERA)/platform/core -I. -I../andamento \
     -I$(LIBDAISY_DIR)/Middlewares/Patched/ST/STM32_USB_Device_Library/Class/CDC/Inc   # (main.cpp: its USB state)
 C_DEFS = -DTESS_TARGET=TESS_T_DAISY -DMELODEE_USB_HOST=0 -DMELODEE_USB_AUDIO=0 -DMELODEE_ACCESS=0
 # the engines the FM-1 leaves out for flash, on here (Theo 2026-11-21: what the plugin adds beyond the FM-1 also

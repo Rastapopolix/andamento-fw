@@ -118,6 +118,10 @@ void tessera_core_block(int32_t *out)
 }
 
 void tessera_core_tick_ms(void) { fam_ms++; }
+/* the SD card: not yet for the family (their saves are their own step, after Andamento's: platform/andamento/and_card.h
+ * has the card's calls, platform/daisy/card.cpp gives them on the Seed) */
+void tessera_core_card_poll(void) {}
+void tessera_core_power_warn(void) {}
 
 /* ---- the controls ---- */
 static void fam_press(int b) { fam_btn(b, 1); fam_btn(b, 0); }

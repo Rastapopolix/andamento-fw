@@ -5,13 +5,15 @@ sequencer and generators with Andamento's panel, built with libDaisy, through th
 plays: over its own USB plug it is a MIDI device, and the page in the browser (`web/andamento`) is its panel (below).
 The panel's parts go on the pins below, a few at a time if you like: the two
 screens, the shift registers, MIDI on the jacks, four gates, a VOL pot. **None of those has run on a board yet**
-(2026-12-25). Still to come: the CV DAC, the lights' driver, storage on SD. At power-on it
+(2026-12-25). Projects save to and load from a microSD card (2026-12-30, below). Still to come: the CV DAC, the
+lights' driver. At power-on it
 plays a short figure until the first key, button, encoder or MIDI note, so a silent board is a wiring question.
 
 | File | What |
 | --- | --- |
 | `tessera_core.c` | the unity build of the portable core (the include list of `tests/hostsim.c`), with plain stand-ins for the FM-1's `fm1_*` names |
 | `tessera_core.h` | what `main.cpp` calls: init, one 32-frame block, the millisecond tick |
+| `card.cpp` | the SD card for `platform/andamento/and_card.h`: libDaisy's SDMMC1 (4 bits, 25 MHz) and FatFs with long names |
 | `main.cpp` | libDaisy: the board, the codec at 48 kHz in blocks of 32 frames, the audio callback, the fast memories filled at boot, the LED, USB MIDI, the pins: the screens' SPI, the shift registers, MIDI on USART1, the gates |
 | `tessera_daisy.lds` | the memory map: libDaisy's QSPI one, with the audio path in ITCM and DTCM (below) |
 | `itcm_pick.py` | at build time, chooses the code that goes to ITCM, as much of the audio path as fits |
@@ -108,6 +110,7 @@ different course at another rate, not from a number made for 44.1 kHz.
 | Seed pin | Name | What |
 | --- | --- | --- |
 | 1 | D0 | screens: RESET, both |
+| 2..7 | D1..D6 | the microSD card, SDMMC1: D1 = DAT3, D2 = DAT2, D3 = DAT1, D4 = DAT0, D5 = CMD, D6 = CLK |
 | 8 | D7 | page screen: chip-select |
 | 9 | D8 | screens: SCLK |
 | 10 | D9 | screens: D/C |
@@ -118,7 +121,7 @@ different course at another rate, not from a number made for 44.1 kHz.
 | 25..28 | D18..D21 | gates, tracks 5..8 (3.3 V: a jack needs a buffer) |
 | 32, 33, 34 | D25, D26, D27 | shift registers: LOAD, CLK, DATA |
 
-Kept free: D1..D6 (the SD card), D11 / D12 (I2C, for ii), D16 (CV in), D22 / D23 (the Seed's DACs), D24 (gate in), D29 /
+Kept free: D11 / D12 (I2C, for ii), D16 (CV in), D22 / D23 (the Seed's DACs), D24 (gate in), D29 /
 D30 (a second USB).
 
 A part that isn't there reads as idle, so one firmware does for a bare Seed and a full panel. The order the shift
@@ -143,8 +146,27 @@ column offset (`SSD_COL0`) is wrong, mirrored text the remap (`0xA0`).
 **Power:** a screen can draw 360 mA at 3.3 V with every pixel lit. Give the screens their own 3.3 V regulator, not the
 Seed's 3V3 pin.
 
+## The SD card
+
+A microSD card in a socket on D1..D6 (above; a breakout with 3.3 V and pull-ups on the data lines and CMD, about
+47 kOhm, as on Adafruit's and SparkFun's, or the card won't start). FAT32, as a computer formats it. On the card:
+
+| File | What |
+| --- | --- |
+| `PROJECTS/NAME.TSP` | a project: Tessera's `.tsp`, Andamento's own settings in its XPID part. The name (up to 20 of A-Z, 0-9 and space) is the file's, so a computer can copy, rename and back them up |
+| `LAST.TSP` | the autosave, every 1, 2, 5 or 10 minutes when the music changed; loaded at power-on. OFF by default |
+| `SETTINGS.AND` | the instrument's own settings (for now AUTOSAVE) |
+
+On the panel: FUNC + PIECE opens PROJECTS (LOAD, SAVE, AUTO; `platform/andamento/and_files.c` has the controls). A save
+goes to `NAME.TMP` first and only then replaces `NAME.TSP`, so a power cut or a card pulled out mid-save leaves the old
+project (and_card.c). The card is read and written from the main loop: a save holds the audio interrupt off only while
+the music is copied, a load while it is swapped in. `card.cpp` passes every byte through a 4 KB buffer in the AXI SRAM,
+because the SD's DMA can't reach the stack (DTCM) or the D2 SRAM. **Not yet run on a board** (2026-12-30): the first
+things to check are that a card mounts (PROJECTS lists, no NO SD in the header), the time a save takes, and whether
+the audio clicks while one is copied. No power-down warning is wired yet, so the autosave runs on its timer only.
+
 ## Next
 
-The plan is in the private notes (tessera-notes `andamento/DAISY_PORT.md`): storage on SD (and with it the demo
-projects), the CV DAC, the lights. On the board, the first number to read is the processor's load, average and peak, which
+The plan is in the private notes (tessera-notes `andamento/DAISY_PORT.md`): the CV DAC, the lights, the demo projects
+on the card. On the board, the first number to read is the processor's load, average and peak, which
 the page shows beside its buttons.

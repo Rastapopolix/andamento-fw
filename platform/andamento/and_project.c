@@ -13,13 +13,19 @@
  *   AT_PID + x             the texture engine (and_texture.c)
  *   AV_PID + 16 tr + x     track tr's shared voice stage (vstage.c VS_*: x < 16)
  *   AO_PID + 16 tr + x     track tr's outputs (and_out.c AO_*: x < 16)
+ *   AF_NAME_PID + i        the project's name, its i-th character (i < 20; and_files.c): what LAST.TSP, the autosave,
+ *                          was called. A file on the card is named by its file name, which wins
  *
  * The per-track pairs hold the track in the pid (tr 0..7: 0xE400..0xE47F, 0xE500..0xE57F), so one setting a track is
  * one pid there, and a new setting needs no new part. Reading: what the part leaves out, or a project without it (an
  * FM-1's), takes Andamento's defaults; a pid this build doesn't know is skipped (a newer firmware wrote it); a value is
- * clamped to its range. The name and the file on the card are the platform's (storage, not yet). */
+ * clamped to its range. The files on the SD card, their names and the page that saves and loads them: and_files.c. */
 
 #define AND_XP_TRACK 16u                         /* a per-track block's pids a track: 16 (x < 16) */
+#define AF_NAME_PID 0xE610u                      /* the name's characters (tessera-notes andamento/README.md, Number claims) */
+#define AF_NAME_LEN 20u
+
+static char and_proj_name[AF_NAME_LEN + 1u];     /* the project's name ("": none yet), and_files.c's */
 
 _Static_assert(VS_NPRM <= AND_XP_TRACK && AO_NPRM <= AND_XP_TRACK && AND_TRACKS * AND_XP_TRACK <= 0x100u,
                "and_project.c: a track's own pids fit its 16, 8 tracks fit the block's 256");
@@ -37,6 +43,7 @@ static void and_own_defaults(void)
         vs_defaults(k);
         ao_set(AO_CV, k, k < 4u ? 0 : (int32_t)(k - 3u));
     }
+    and_proj_name[0] = 0;
 }
 
 /* the save hook (core.h xpid_save_hook): Andamento's settings as pairs, n of them */
@@ -54,6 +61,8 @@ static uint32_t and_xpid_save(uint16_t *pid, int16_t *val, uint32_t max)
         for (k = 0; k < AO_NPRM; k++)
             AND_XP_PUT(AO_PID + AND_XP_TRACK * t + k, ao_get(k, t));
     }
+    for (k = 0; k < AF_NAME_LEN && and_proj_name[k]; k++)
+        AND_XP_PUT(AF_NAME_PID + k, (uint8_t)and_proj_name[k]);
 #undef AND_XP_PUT
     return n;
 }
@@ -76,6 +85,12 @@ static int and_xpid_apply(uint32_t pid, int32_t v)
         if (x >= AO_NPRM)
             return 0;
         ao_set(x, t, v);
+    } else if (pid >= AF_NAME_PID && pid < AF_NAME_PID + AF_NAME_LEN) {
+        x = pid - AF_NAME_PID;                   /* (a character the panel can't type ends it: and_files.c checks it) */
+        if (x == 0 || and_proj_name[x - 1u]) {
+            and_proj_name[x] = (char)(v > 32 && v < 127 ? v : ' ');
+            and_proj_name[x + 1u] = 0;
+        }
     } else
         return 0;
     return 1;

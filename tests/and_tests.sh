@@ -17,6 +17,8 @@
 #   and_pics      the generators' pictures on GEN            and_master   the master bus (tilt EQ, compressor)
 #   and_texture   the texture engine                     and_macro    the MACRO engine (Plaits, C++: needs c++)
 #   and_project   the project (.tsp + XPID): new, round trip, Tessera's demos, unknown pids, clamping, refusals
+#   and_files     projects on the SD card (a card in memory): names, a save a power cut can't half-write, PROJECTS's
+#                 LOAD / SAVE / AUTO, autosave OFF by default, LAST at power-on, the page's screens
 #   and_voice     the shared voice stage (tessera/firmware/src/vstage.c): filter types, CUT, RES, ENV, KEY, DRIVE, VEL
 #   and_link      the panel over USB MIDI, both ends: and_link.c, and the page's seed.js (needs Node)
 #   and_scan      the panel's shift registers: every input, bounce, fast turns, a panel part built
@@ -52,7 +54,7 @@ PARALLEL=${PARALLEL:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}
 QUIET=1
 PIL=0; python3 -c "import PIL" 2>/dev/null && PIL=1
 
-JOBS="oled_render and_keys and_home and_out and_ui and_pics and_master and_texture and_macro and_project and_voice and_link and_scan and_din daisy_core family
+JOBS="oled_render and_keys and_home and_out and_ui and_pics and_master and_texture and_macro and_project and_files and_voice and_link and_scan and_din daisy_core family
     regress fs_test gen_test chain_test entries_test planner_test split_test recipes_test
     pid_test cord_test help_pack_test tables_test mod_test mod_spread_test fm6_test drum_test chord_test"
 WANT=
@@ -105,6 +107,7 @@ job_and_keys() { echo "== Andamento keys: SCALE, CHROM, STEP, MUTE, their RGB li
 job_and_home() { J0=and_home_test screen_of "Andamento home: HOME and NO, DEPTH, the 8 lanes, ENERGY's arc FREE and planned, a rest"; }
 job_and_out() { J0=and_out_test screen_of "Andamento outputs: 8 tracks, SOUND, MIDI CH, CV / gate, STOP, MUTE, keys, MIX OUT, 1..4 unchanged"; }
 job_and_ui() { J0=and_ui_test screen_of "Andamento screens: the page and dial screens on every page, their layout, a setting turned"; }
+job_and_files() { J0=and_files_test screen_of "Andamento projects on the SD card: names, cut-off saves, LOAD / SAVE / AUTO, autosave, power-on"; }
 job_and_pics() { J0=and_pics_test screen_of "Andamento pictures: every generator's on GEN, drawn and inside its rows"; }
 screen_of() {                                     # an and_*_test.c whose binary is the job's name
     mkdir -p build/oled/ppm
