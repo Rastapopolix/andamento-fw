@@ -9,11 +9,14 @@
 //
 // The parts on the pins below can be added one at a time: a part that isn't there reads as idle or hears nothing, so
 // the same firmware runs on a bare Seed and on the full panel. None of it has run on a board yet (2026-12-25).
-// Projects go on the SD card (card.cpp, on D1..D6). Left for later: the CV DAC (its part isn't chosen), the lights' driver.
+// Projects go on the SD card (card.cpp, on D1..D6). The board's rev A (the andamento repo, hardware/README.md,
+// 2026-12-30): CV 1..4 on a DAC8565 and gates 1..4 on a 74HCT595, both on SPI6; 25 SK6812MINI-E lights on D17; the
+// power-fail warning on the panel's chip 7 (board_out.h has the arithmetic of all four).
 // Where things live (tessera_daisy.lds): the audio path's code in ITCM, its tables and state in DTCM, the rest
 // of the data in the AXI SRAM, DMA buffers in RAM_D2_DMA, long buffers (later) in the SDRAM.
 #include "daisy_seed.h"
 #include "tessera_core.h"
+#include "board_out.h"
 #include "usbd_cdc.h"                    // libDaisy's USB class: usbd_mode (serial or MIDI), its state
 
 using namespace daisy;
@@ -28,14 +31,17 @@ static CpuLoadMeter load;               // the audio callback's share of the tim
 // once a second (load_report). Above about 0.8, a voice or an effect too many will soon click
 volatile float tessera_core_load;
 
-// The pins (tessera-notes andamento/BREADBOARD.md has the wiring). Kept free: D1..D6 the SD card, D11 / D12 I2C (ii),
-// D22 / D23 the Seed's own DACs, D29 / D30 a second USB, D16 the CV input, D24 the gate input
+// The pins (the andamento repo's hardware/README.md, rev A; tessera-notes andamento/BREADBOARD.md for the breadboard).
+// Kept for what isn't written yet: D11 / D12 I2C (ii), D29 / D30 the USB host port, D16 the CV input, D19 the clock
+// input, D24 the gate input. D1..D6 are the SD card's (card.cpp)
 static constexpr Pin PIN_SCR_SCK = seed::D8, PIN_SCR_MOSI = seed::D10;   // SPI1, both screens
 static constexpr Pin PIN_SCR_DC = seed::D9, PIN_SCR_RST = seed::D0;      // .. shared too
 static constexpr Pin PIN_SCR_CS_PAGE = seed::D7, PIN_SCR_CS_DIAL = seed::D28;
 static constexpr Pin PIN_SR_LOAD = seed::D25, PIN_SR_CLK = seed::D26, PIN_SR_DATA = seed::D27;   // the 74HC165s
 static constexpr Pin PIN_MIDI_TX = seed::D13, PIN_MIDI_RX = seed::D14;   // USART1
-static constexpr Pin PIN_GATE[4] = {seed::D18, seed::D19, seed::D20, seed::D21};   // tracks 5..8, 3.3 V
+static constexpr Pin PIN_OUT_SCK = seed::D22, PIN_OUT_MOSI = seed::D18;  // SPI6: the CV DAC and the gates' 74HCT595
+static constexpr Pin PIN_DAC_CS = seed::D23, PIN_GATE_LATCH = seed::D20, PIN_VCF_CS = seed::D21;
+static constexpr Pin PIN_LIGHTS = seed::D17;    // the SK6812 chain: PB1, TIM3 channel 4 (AF2)
 #ifndef BOARD_VOL
 #define BOARD_VOL 0                      // 1: a VOL pot is wired to A0 (make BOARD_VOL=1). An open ADC pin wanders, so
 #endif                                   // without one the volume stays the page's
@@ -207,6 +213,113 @@ static void din_start(void)
     din_on = true;
 }
 
+// CV 1..4 and gates 1..4, once a millisecond from the panel's timer, so a save to the card (tens of ms in the main loop)
+// never makes a note late. Both chips are on SPI6, written here a register at a time (its own short loops, no HAL: this
+// is an interrupt, and the waits are bounded). They want different clock phases: the DAC8565 takes a bit on the falling
+// edge (mode 1), the 74HCT595 on the rising (mode 0), so CPHA changes between the two while the port is off. The clock
+// rests low in both, so the change makes no edge. The 595 shifts the DAC's bits too, but its outputs change only at
+// the latch, by when the last 8 bits in are its own. SPI6 runs from PCLK4 (120 MHz) / 16 = 7.5 MHz: 13 bytes in about
+// 20 us. The calibration is the nominal circuit's until the board test kit measures each output (two points each).
+static GPIO dac_cs, gate_latch, vcf_cs;
+static SpiHandle out_spi;
+static bool out_on;
+static bo_cal_t cv_cal[BO_CV_PAIRS] = {BO_CAL_NOMINAL, BO_CAL_NOMINAL, BO_CAL_NOMINAL, BO_CAL_NOMINAL};
+
+static bool out_wait(uint32_t flag)      // never for good: about 100 us at most
+{
+    for (uint32_t i = 0; i < 20000u; i++)
+        if (SPI6->SR & flag)
+            return true;
+    return false;
+}
+
+static void out_xfer(const uint8_t *p, uint32_t n, bool falling)
+{
+    SPI6->CFG2 = falling ? SPI6->CFG2 | SPI_CFG2_CPHA : SPI6->CFG2 & ~SPI_CFG2_CPHA;   // (the port is off here)
+    MODIFY_REG(SPI6->CR2, SPI_CR2_TSIZE, n);
+    SPI6->CR1 |= SPI_CR1_SPE;
+    SPI6->CR1 |= SPI_CR1_CSTART;
+    for (uint32_t i = 0; i < n; i++) {
+        if (!out_wait(SPI_SR_TXP))
+            break;
+        *(volatile uint8_t *)&SPI6->TXDR = p[i];
+    }
+    out_wait(SPI_SR_EOT);
+    SPI6->IFCR = SPI_IFCR_EOTC | SPI_IFCR_TXTFC;
+    SPI6->CR1 &= ~SPI_CR1_SPE;
+}
+
+static inline void out_settle(void)      // about 200 ns: the DAC's SYNC high between words (130 ns), the latch's pulse
+{                                        // (20 ns at 5 V); a GPIO write alone can be shorter than either
+    for (volatile uint32_t i = 0; i < 24u; i++) {}
+}
+
+static void dac_send(const uint8_t *w)   // one 24-bit word, its own SYNC (chip-select) low around it
+{
+    dac_cs.Write(false);
+    out_xfer(w, 3, true);
+    dac_cs.Write(true);
+    out_settle();
+}
+
+static void gates_send(uint8_t b)
+{
+    out_xfer(&b, 1, false);
+    out_settle();
+    gate_latch.Write(true);              // (the 595 copies its shift register to its outputs on this rise)
+    out_settle();
+    gate_latch.Write(false);
+}
+
+static void outputs_send(void)           // from the timer
+{
+    int32_t mv[BO_CV_PAIRS];
+    uint32_t gate[BO_CV_PAIRS];
+    uint8_t words[12];
+    if (!out_on)
+        return;
+    for (uint32_t p = 0; p < BO_CV_PAIRS; p++) {
+        mv[p] = tessera_core_cv_mv(p);
+        gate[p] = tessera_core_gate(p);
+    }
+    bo_dac_frame(mv, cv_cal, words);
+    for (uint32_t i = 0; i < BO_CV_PAIRS; i++)
+        dac_send(&words[3 * i]);
+    gates_send(bo_gate_byte(gate, 0, 0)); // (CLOCK OUT and the VCF's mode: nothing sends them yet)
+}
+
+// First thing at boot, before the audio: the 595 wakes up holding anything, so its gates go low at once; the DAC wakes
+// at 0 V (its RSTSEL is tied low) and its reference is switched to always on
+static void outputs_start(void)
+{
+    dac_cs.Init(PIN_DAC_CS, GPIO::Mode::OUTPUT);
+    dac_cs.Write(true);
+    vcf_cs.Init(PIN_VCF_CS, GPIO::Mode::OUTPUT);   // (the VCF board's own DAC: not on rev A's first build)
+    vcf_cs.Write(true);
+    gate_latch.Init(PIN_GATE_LATCH, GPIO::Mode::OUTPUT);
+    gate_latch.Write(false);
+    SpiHandle::Config c;
+    c.periph = SpiHandle::Config::Peripheral::SPI_6;
+    c.mode = SpiHandle::Config::Mode::MASTER;
+    c.direction = SpiHandle::Config::Direction::TWO_LINES_TX_ONLY;
+    c.nss = SpiHandle::Config::NSS::SOFT;
+    c.baud_prescaler = SpiHandle::Config::BaudPrescaler::PS_16;
+    c.clock_polarity = SpiHandle::Config::ClockPolarity::LOW;
+    c.clock_phase = SpiHandle::Config::ClockPhase::ONE_EDGE;
+    c.datasize = 8;
+    c.pin_config.sclk = PIN_OUT_SCK;
+    c.pin_config.mosi = PIN_OUT_MOSI;
+    c.pin_config.miso = Pin();
+    c.pin_config.nss = Pin();
+    if (out_spi.Init(c) != SpiHandle::Result::OK)
+        return;
+    SPI6->CR1 &= ~SPI_CR1_SPE;           // (HAL leaves it off; each transfer turns it on and off)
+    gates_send(0);
+    static const uint8_t ref_on[3] = {BO_DAC_REF_ON >> 16, (BO_DAC_REF_ON >> 8) & 0xFF, BO_DAC_REF_ON & 0xFF};
+    dac_send(ref_on);
+    out_on = true;
+}
+
 // The panel: 74HC165s in a chain (platform/andamento/and_scan.c has the order), read once a millisecond from TIM5, so
 // drawing never costs a detent. The timer has the lowest priority: the audio interrupts it. LOAD low takes all the
 // inputs at once; then DATA holds the first bit, and each rise of CLK brings the next. With nothing wired DATA is pulled
@@ -218,6 +331,11 @@ static inline void sr_settle(void)       // a 74HC165 at 3.3 V needs under 100 n
 {
     for (volatile uint32_t i = 0; i < 12u; i++) {}
 }
+
+// The power-fail warning comes in with the panel (chip 7, input G: board_out.h). The timer only notes it; the main loop
+// saves (tessera_core_power_warn), with about half a second of the supercap's charge to do it in
+static bo_pf_t pfail;
+static volatile bool pfail_now, pfail_warned;
 
 static void panel_scan(void)
 {
@@ -238,12 +356,16 @@ static void panel_scan(void)
         raw[i] = (uint8_t)b;
     }
     tessera_core_scan(raw);
+    if (bo_pf_scan(&pfail, raw, TESSERA_SCAN_BYTES))
+        pfail_now = true;
+    pfail_warned = pfail.warned != 0;
 }
 
 static void timer_1ms(void *)
 {
     panel_scan();
     din_run();
+    outputs_send();
 }
 
 static void panel_start(void)
@@ -343,10 +465,9 @@ static void usb_send(uint32_t now)
         usb.TransmitInternal(buf, n);
 }
 
-// Tracks 5..8 out, once a millisecond: their MIDI (TRS on a UART, and USB MIDI), CV on the 16-bit DAC, gates on 4
-// GPIO. The ring holds 3-byte messages; those for USB wait in usb_midi (usb_send). The CV is in mV for the DAC's scale and offset (calibrated per unit).
-static GPIO gate_out[4];
-static void outputs_send(void)
+// Tracks 5..8's MIDI, from the main loop: TRS on the UART (din_run) and USB MIDI (usb_send). The ring holds 3-byte
+// messages; those for USB wait in usb_midi.
+static void midi_send(void)
 {
     uint8_t midi[16 * 3];
     uint32_t n = tessera_core_midi_take(midi, 16);
@@ -354,10 +475,82 @@ static void outputs_send(void)
         usb_midi_put(&midi[3 * i]);
         tessera_core_din_put(&midi[3 * i]);
     }
-    for (uint32_t pair = 0; pair < 4; pair++) {
-        (void)tessera_core_cv_mv(pair);  // later: to the DAC, scaled and offset by its calibration
-        gate_out[pair].Write(tessera_core_gate(pair) != 0u);
-    }
+}
+
+// The lights: 25 SK6812MINI-E in a chain on D17, 800 kHz, a bit a period: high for 0.3 us (a 0) or 0.6 us (a 1), then
+// low. TIM3 channel 4 makes the periods as PWM; DMA1 stream 7 (free: libDaisy uses 0..6) writes each period's
+// compare value from light_buf on the timer's update. The buffer starts and ends with periods of 0 (the line low), and
+// the timer runs on with 0 once it's out, so the line rests low. A frame takes 25 x 24 x 1.25 us = 0.75 ms; one goes
+// every 20 ms, from the main loop (a frame late during a save is nothing). light_buf is in the D2 SRAM, which DMA1 can
+// read and the cache leaves alone.
+static constexpr uint32_t LIGHT_LEAD = 2, LIGHT_TAIL = 2, LIGHT_SLOTS = LIGHT_LEAD + 24 * BO_LIGHTS + LIGHT_TAIL;
+static uint32_t DMA_BUFFER_MEM_SECTION light_buf[LIGHT_SLOTS];
+static uint32_t light_t0, light_t1;      // compare values for a 0 and a 1
+static bool lights_on;
+
+static void lights_start(void)
+{
+    __HAL_RCC_GPIOB_CLK_ENABLE();
+    __HAL_RCC_TIM3_CLK_ENABLE();
+    __HAL_RCC_DMA1_CLK_ENABLE();
+    GPIO_InitTypeDef g = {};
+    g.Pin = GPIO_PIN_1;                  // (PIN_LIGHTS: PB1)
+    g.Mode = GPIO_MODE_AF_PP;
+    g.Pull = GPIO_NOPULL;
+    g.Speed = GPIO_SPEED_FREQ_HIGH;
+    g.Alternate = GPIO_AF2_TIM3;
+    HAL_GPIO_Init(GPIOB, &g);
+    uint32_t f = System::GetPClk1Freq() * 2u;   // TIM3's clock (APB1 x 2): 240 MHz at 480
+    uint32_t period = f / 800000u;
+    light_t0 = f / 1000000u * 3u / 10u;          // 0.3 us
+    light_t1 = 2u * light_t0;                    // 0.6 us
+    TIM3->CR1 = 0;
+    TIM3->PSC = 0;
+    TIM3->ARR = period - 1u;
+    TIM3->CCR4 = 0;
+    TIM3->CCMR2 = (TIM3->CCMR2 & ~(TIM_CCMR2_OC4M | TIM_CCMR2_CC4S)) | TIM_CCMR2_OC4M_1 | TIM_CCMR2_OC4M_2
+                | TIM_CCMR2_OC4PE;      // PWM mode 1, the compare value taken at each update
+    TIM3->CCER |= TIM_CCER_CC4E;
+    TIM3->CR1 = TIM_CR1_ARPE;
+    TIM3->EGR = TIM_EGR_UG;
+    TIM3->CR1 |= TIM_CR1_CEN;
+    DMAMUX1_Channel7->CCR = DMA_REQUEST_TIM3_UP;
+    DMA1_Stream7->CR = 0;
+    DMA1_Stream7->PAR = (uint32_t)&TIM3->CCR4;
+    for (uint32_t i = 0; i < LIGHT_SLOTS; i++)
+        light_buf[i] = 0;
+    lights_on = true;
+}
+
+static void lights_send(const uint8_t grb[3 * BO_LIGHTS])
+{
+    if (!lights_on || (DMA1_Stream7->CR & DMA_SxCR_EN))   // (the last frame still going out)
+        return;
+    uint32_t *q = light_buf + LIGHT_LEAD;
+    for (uint32_t i = 0; i < 3 * BO_LIGHTS; i++)
+        for (int k = 7; k >= 0; k--)
+            *q++ = grb[i] >> k & 1u ? light_t1 : light_t0;
+    TIM3->DIER &= ~TIM_DIER_UDE;
+    DMA1->HIFCR = DMA_HIFCR_CTCIF7 | DMA_HIFCR_CHTIF7 | DMA_HIFCR_CTEIF7 | DMA_HIFCR_CDMEIF7 | DMA_HIFCR_CFEIF7;
+    DMA1_Stream7->M0AR = (uint32_t)light_buf;
+    DMA1_Stream7->NDTR = LIGHT_SLOTS;
+    DMA1_Stream7->CR = DMA_SxCR_DIR_0 | DMA_SxCR_MINC | DMA_SxCR_PSIZE_1 | DMA_SxCR_MSIZE_1 | DMA_SxCR_PL_1;
+    DMA1_Stream7->CR |= DMA_SxCR_EN;
+    TIM3->DIER |= TIM_DIER_UDE;
+}
+
+static void lights_run(uint32_t now, bool dark, bool at_once)
+{
+    static uint32_t sent;
+    uint8_t grb[3 * BO_LIGHTS];
+    if (!at_once && now - sent < 20u)
+        return;
+    sent = now;
+    if (dark)
+        bo_lights(nullptr, 0, 0, grb);
+    else
+        bo_lights(tessera_core_led_keys(), tessera_core_led_buttons(), BO_LIGHT_LEVEL, grb);
+    lights_send(grb);
 }
 
 // Once a second, for the page: the audio callback's load, average and peak, in percent. Starts the peak over for the
@@ -399,14 +592,14 @@ int main(void)
     hw.Init(true);                       // true: the CPU at its full 480 MHz
     led.Init(Pin(PORTC, 7), GPIO::Mode::OUTPUT);
     sdram_clear();                       // (the texture engine's capture lives there: and_texture.c)
+    outputs_start();                     // first of the parts: the gates low, CV at 0 V
     usb_start();
     hw.SetAudioBlockSize(TESSERA_CORE_BLOCK);
     hw.SetAudioSampleRate(SaiHandle::Config::SampleRate::SAI_48KHZ);
     load.Init(hw.AudioSampleRate(), hw.AudioBlockSize());
+    lights_start();
     tessera_core_init();
     screens_start();
-    for (uint32_t i = 0; i < 4; i++)
-        gate_out[i].Init(PIN_GATE[i], GPIO::Mode::OUTPUT);
     din_start();
     panel_start();                       // (its timer runs MIDI too)
 #if BOARD_VOL
@@ -424,11 +617,17 @@ int main(void)
 #if BOARD_VOL
             volume_read();
 #endif
-            outputs_send();
+            midi_send();
             last++;
         }
-        if (now - start >= 1000u)        // (the bring-up card stays for a second)
-            screens_run(now);
+        if (pfail_now) {                 // the 5 V is going: LAST.TSP now (if AUTOSAVE is on), the lights dark
+            pfail_now = false;
+            lights_run(now, true, true);
+            tessera_core_power_warn();
+        }
+        lights_run(now, pfail_warned, false);
+        if (now - start >= 1000u && !pfail_warned)   // (the bring-up card stays for a second; no frames while the
+            screens_run(now);                        // power goes: the screens are on the side that goes dark)
         if (now - reported >= 1000u) {
             reported = now;
             load_report();
