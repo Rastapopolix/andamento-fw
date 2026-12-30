@@ -22,9 +22,14 @@ enum { FAM_K_SELECT, FAM_K_ALGO, FAM_K_PRESETS, FAM_K_1, FAM_K_2, FAM_K_3, FAM_K
  * left (120 of the panel's 128). Up to FAM_BANDS a panel; n 0 ends the list */
 #define FAM_BANDS 3
 typedef struct { uint8_t from, n, to; } fam_band_t;
+/* the FM-1 flash sectors a firmware keeps its saves in (its presets, scenes, garden, settings), each FAM_SECTOR bytes at
+ * the address the FM-1 has it; up to FAM_SECTORS, 0 ends the list */
+#define FAM_SECTOR 4096u
+#define FAM_SECTORS 2
 typedef struct {
-    const char *name;                           /* for the bring-up card and the tests */
+    const char *name;                           /* for the bring-up card, the tests and the save's file (A-Z, 0-9) */
     fam_band_t page[FAM_BANDS], dial[FAM_BANDS];
+    uint32_t flash[FAM_SECTORS];
 } fam_info_t;
 
 extern const fam_info_t fam_info;
@@ -42,6 +47,20 @@ uint32_t fam_rgb(int ink);                      /* an ink's colour, 0xRRGGBB, as
 const uint8_t *fam_led_keys(void);              /* FAM_KEYS lights: 0 off, 1 dim, 2 lit */
 const uint8_t *fam_led_btns(void);              /* FAM_B_COUNT lights, the same */
 uint32_t fam_midi_take(uint32_t *pkt, uint32_t max);   /* USB MIDI packets (cable 0) to send, how many */
+
+/* the firmware's flash, on the SD card (fam_core.c): its sectors (fam_info.flash) kept in memory as the FM-1's flash, read
+ * from FAMILY/<NAME>.SAV at power-on and written back from the main loop a moment after the firmware last wrote them. An
+ * adapter gives these to the firmware for its own flash calls (st_read, the erase, the program, or a whole image), with
+ * the FM-1's addresses. The firmware's own calls, so they run with the audio held off: nothing here touches the card */
+int fam_flash_ok(void);                         /* 1: a card was there at power-on and its save (if any) read whole: the
+                                                 * firmware has a flash. 0: as an FM-1 without one (NO FLASH, NOT SAVED) */
+int fam_flash_read(uint32_t at, void *d, uint32_t n);       /* 0; -1 no flash, or not in the sectors (as st_read) */
+int fam_flash_erase(uint32_t at);                           /* the sector at at, all 0xFF: 0; -8 not one of them */
+int fam_flash_prog(uint32_t at, const void *s, uint32_t n); /* as NOR flash, bits only cleared: 0; -8 not in them */
+void fam_flash_now(void);                       /* written at the next card poll, without waiting for the writes to rest */
+void fam_card(void);                            /* optional: the main loop's, before the host writes (a firmware that asks
+                                                 * its host to write when it is ready, as Achuma's save_due) */
+void fam_card_done(int ok);                     /* optional: after each write to the card, 1 it is there whole */
 
 /* the audio's */
 void fam_block(float *l, float *r, uint32_t n); /* n <= 32 frames, -1 .. 1 */

@@ -14,7 +14,9 @@
  *   keys 1..16      the FM-1's 16 white keys, low to high; FUNC held: its black keys
  *   GEN SEQ   SOUND ENV   MOD LFO   FX FX   PIECE ARP   MIX GLO
  *   NO HOME   YES SEL   UP EDIT   DOWN SAVE   LEFT OCT-   RIGHT OCT+   REC REC   PLAY PLAY   STOP the firmware's stop (fam_stop), else PLAY while playing
- * Not yet: saving (the first build writes nothing), crow's outputs on the CV / gate jacks, VOL. */
+ * Saving: each firmware's FM-1 flash sectors (its presets, scenes, garden, its own settings) as one file on the SD card,
+ * FAMILY/<NAME>.SAV (the card's calls: platform/andamento/and_card.h; below, "the flash on the card").
+ * Not yet: crow's outputs on the CV / gate jacks, VOL. */
 #include <stdint.h>
 #include <string.h>
 #include <math.h>
@@ -90,11 +92,187 @@ static inline __attribute__((always_inline)) void fam_irq_on(void)
 
 static float fam_vol = 1.f;
 
+/* ---- the flash on the card ----
+ * The firmware's flash sectors (fam_info.flash) live here in memory, as the FM-1's flash: the firmware reads, erases and
+ * programs them through its adapter (fam.h) as it would the chip, with the audio held off, and nothing it does waits for
+ * the card. The card is read once, at power-on, before the firmware boots (as the FM-1's flash is there when it boots),
+ * and the sectors are written back as one file from the main loop (tessera_core_card_poll), FK_REST_MS after the
+ * firmware's last write (a preset save is an erase and a few programs) or at once when it asks (fam_flash_now), and on
+ * the power-down warning. The file, FAMILY/<NAME>.SAV:
+ *   0 "FAMS"   4 u32 the sectors' bytes (n)   8 u32 a count of writes   12 u32 0   16 the sectors, in fam_info's order
+ *   16 + n  u32 the CRC-32 of everything before it (zlib's)
+ * written through and_card.c's ac_save, so a power cut or a card pulled out mid-write leaves the last whole one.
+ * No card at power-on: the firmware has no flash (it says so, as an FM-1 with an unknown flash part does), so a save made
+ * then can never be written over the card's own later. A card there with a damaged file, or one from a build that keeps
+ * more: no flash either, and the file is left as it is for a computer (the page screen says SAVE DAMAGED). A write that
+ * fails (the card full or pulled out) is tried again every FK_RETRY_MS, and the page screen says NOT ON CARD until one
+ * goes through (then ON CARD). The firmware's own SAVED is said when it writes its flash, before the card has it. */
+#include "../andamento/and_card.c"
+#ifndef __arm__
+static void str_cpy(char *d, const char *s, unsigned max)   /* (Tessera's libc.c, which the family host leaves out) */
+{
+    unsigned i = 0;
+    for (; s[i] && i + 1u < max; i++)
+        d[i] = s[i];
+    d[i] = 0;
+}
+#include "../andamento/and_card_ram.c"          /* (the tests on the PC: a card in memory; the board's is card.cpp) */
+#endif
+#define FK_DIR "FAMILY"
+#define FK_EXT "SAV"
+#define FK_HEAD 16u
+#define FK_MAX (FAM_SECTORS * FAM_SECTOR)
+#define FK_REST_MS 250u
+#define FK_RETRY_MS 3000u
+#define FK_SAY_MS 2500u
+static uint8_t fk_mem[FK_MAX], fk_file[FK_HEAD + FK_MAX + 4u];
+static struct {
+    uint8_t ok, dirty, now, failed;
+    uint32_t n, writes, dirty_ms, tried_ms, say_ms;
+    const char *say;                            /* what the page screen says over the firmware's, for FK_SAY_MS */
+    int32_t got;                                /* the last read's or write's AC_* (the tests read it) */
+} fk;
+
+static uint32_t fk_rd32(const uint8_t *p) { return (uint32_t)p[0] | (uint32_t)p[1] << 8 | (uint32_t)p[2] << 16 | (uint32_t)p[3] << 24; }
+static void fk_wr32(uint8_t *p, uint32_t v) { p[0] = (uint8_t)v, p[1] = (uint8_t)(v >> 8), p[2] = (uint8_t)(v >> 16), p[3] = (uint8_t)(v >> 24); }
+static void fk_tell(const char *s) { fk.say = s, fk.say_ms = fam_ms; }
+/* a file this build can take: "FAMS", no more bytes than its sectors, the CRC right (ac_load's check) */
+static int fk_whole(const uint8_t *p, uint32_t n)
+{
+    uint32_t len;
+    if (n < FK_HEAD + 4u || p[0] != 'F' || p[1] != 'A' || p[2] != 'M' || p[3] != 'S')
+        return 0;
+    len = fk_rd32(p + 4);
+    return len <= fk.n && n == FK_HEAD + len + 4u && fk_rd32(p + n - 4u) == ac_crc32(p, n - 4u);
+}
+/* where the FM-1's address at is in fk_mem, and in *room how many bytes from it are in the same sector: its offset, or -1
+ * not in the sectors */
+static int32_t fk_at(uint32_t at, uint32_t *room)
+{
+    uint32_t i;
+    for (i = 0; i < FAM_SECTORS && fam_info.flash[i]; i++)
+        if (at - fam_info.flash[i] < FAM_SECTOR) {
+            *room = FAM_SECTOR - (at - fam_info.flash[i]);
+            return (int32_t)(i * FAM_SECTOR + (at - fam_info.flash[i]));
+        }
+    return -1;
+}
+/* n bytes at at, all in the sectors (one or more, side by side as the FM-1's, as Reel's two)? */
+static int fk_in(uint32_t at, uint32_t n)
+{
+    uint32_t room;
+    while (n) {
+        if (fk_at(at, &room) < 0)
+            return 0;
+        room = room < n ? room : n;
+        at += room, n -= room;
+    }
+    return 1;
+}
+int fam_flash_ok(void) { return fk.ok; }
+int fam_flash_read(uint32_t at, void *d, uint32_t n)
+{
+    uint8_t *p = (uint8_t *)d;
+    uint32_t room;
+    if (!fk.ok || !fk_in(at, n))
+        return -1;
+    while (n) {
+        const int32_t o = fk_at(at, &room);
+        room = room < n ? room : n;
+        memcpy(p, fk_mem + o, room);
+        p += room, at += room, n -= room;
+    }
+    return 0;
+}
+static void fk_dirty(void) { fk.dirty = 1, fk.dirty_ms = fam_ms; }
+int fam_flash_erase(uint32_t at)
+{
+    uint32_t room;
+    const int32_t o = fk_at(at, &room);
+    if (!fk.ok || o < 0 || room != FAM_SECTOR)
+        return -8;
+    memset(fk_mem + o, 0xFF, FAM_SECTOR);
+    fk_dirty();
+    return 0;
+}
+int fam_flash_prog(uint32_t at, const void *s, uint32_t n)
+{
+    const uint8_t *p = (const uint8_t *)s;
+    uint32_t room, i;
+    if (!fk.ok || !fk_in(at, n))
+        return -8;
+    while (n) {
+        const int32_t o = fk_at(at, &room);
+        room = room < n ? room : n;
+        for (i = 0; i < room; i++)
+            fk_mem[o + (int32_t)i] &= p[i];
+        p += room, at += room, n -= room;
+    }
+    fk_dirty();
+    return 0;
+}
+void fam_flash_now(void) { fk.now = 1; }
+__attribute__((weak)) void fam_card(void) {}
+__attribute__((weak)) void fam_card_done(int ok) { (void)ok; }
+
+/* power-on, before the firmware boots: the sectors erased, then what the card kept */
+static void fk_boot(void)
+{
+    uint32_t i, len = 0;
+    for (i = 0; i < FAM_SECTORS && fam_info.flash[i]; i++) ;
+    fk.n = i * FAM_SECTOR;
+    memset(fk_mem, 0xFF, sizeof fk_mem);
+    if (!fk.n)
+        return;
+    fk.got = ac_load(FK_DIR, fam_info.name, FK_EXT, fk_file, sizeof fk_file, &len, fk_whole);
+    if (fk.got == AC_OK) {
+        fk.writes = fk_rd32(fk_file + 8);
+        memcpy(fk_mem, fk_file + FK_HEAD, fk_rd32(fk_file + 4));   /* (a build that kept fewer: the rest erased) */
+    } else if (fk.got != AC_MISSING) {
+        if (fk.got != AC_NO_CARD)
+            fk_tell("SAVE DAMAGED");
+        return;
+    }
+    fk.ok = 1;
+}
+/* the sectors written to the card, now. 1: it has them */
+static int fk_write(void)
+{
+    int r;
+    memcpy(fk_file, "FAMS", 4);
+    fk_wr32(fk_file + 4, fk.n);
+    fk_wr32(fk_file + 8, fk.writes + 1u);
+    fk_wr32(fk_file + 12, 0);
+    fam_irq_off();                               /* (the firmware writes its flash with the audio held off) */
+    memcpy(fk_file + FK_HEAD, fk_mem, fk.n);
+    fk.dirty = fk.now = 0;
+    fam_irq_on();
+    fk_wr32(fk_file + FK_HEAD + fk.n, ac_crc32(fk_file, FK_HEAD + fk.n));
+    r = ac_save(FK_DIR, fam_info.name, FK_EXT, fk_file, FK_HEAD + fk.n + 4u);
+    fk.got = r;
+    fk.tried_ms = fam_ms;
+    if (r == AC_OK) {
+        fk.writes++;
+        if (fk.failed)
+            fk_tell("ON CARD");
+        fk.failed = 0;
+    } else {
+        fk.dirty = 1;                            /* (tried again in FK_RETRY_MS) */
+        fk.failed = 1;
+        fk_tell(r == AC_NO_CARD ? "NO CARD" : "NOT ON CARD");
+    }
+    fam_irq_off();
+    fam_card_done(r == AC_OK);
+    fam_irq_on();
+    return r == AC_OK;
+}
+
 void tessera_core_init(void)
 {
     uint32_t i;
     for (i = 0; i < 16u; i++)
         fam.key_down[i] = 255u;
+    fk_boot();
     fam_boot(48000.f);
 }
 
@@ -118,10 +296,24 @@ void tessera_core_block(int32_t *out)
 }
 
 void tessera_core_tick_ms(void) { fam_ms++; }
-/* the SD card: not yet for the family (their saves are their own step, after Andamento's: platform/andamento/and_card.h
- * has the card's calls, platform/daisy/card.cpp gives them on the Seed) */
-void tessera_core_card_poll(void) {}
-void tessera_core_power_warn(void) {}
+/* the SD card, from the main loop: the firmware's own call first (fam_card), then the flash written once it rests */
+void tessera_core_card_poll(void)
+{
+    if (!fk.ok)
+        return;
+    fam_irq_off();
+    fam_card();
+    fam_irq_on();
+    if (!fk.dirty && !fk.now)
+        return;
+    if (fk.failed ? fam_ms - fk.tried_ms >= FK_RETRY_MS : fk.now || fam_ms - fk.dirty_ms >= FK_REST_MS)
+        (void)fk_write();
+}
+void tessera_core_power_warn(void)              /* (no board warning wired yet) */
+{
+    if (fk.ok && (fk.dirty || fk.now))
+        (void)fk_write();
+}
 
 /* ---- the controls ---- */
 static void fam_press(int b) { fam_btn(b, 1); fam_btn(b, 0); }
@@ -260,6 +452,16 @@ void tessera_core_draw(void)
     fam_inks(fb);
     fam_bands(fb, fam_info.page, AND_SCR_PAGE);
     fam_bands(fb, fam_info.dial, AND_SCR_DIAL);
+    if (fk.say && fam_ms - fk.say_ms < FK_SAY_MS) {   /* (the card's word, over the top of the page screen) */
+        uint8_t (*was)[AND_W] = and_fb;
+        uint32_t w = (uint32_t)strlen(fk.say) * 6u + 3u;
+        and_fb = and_fbs[AND_SCR_PAGE];
+        and_fill((int32_t)(AND_W - w), 0, (int32_t)w, 10, 0);
+        and_rect((int32_t)(AND_W - w), 0, (int32_t)w, 10, 6);
+        and_text((int32_t)(AND_W - w + 2u), 2, fk.say, 15, 20);
+        and_fb = was;
+    } else
+        fk.say = 0;
     fam_lights();
 }
 _Static_assert(TESSERA_SCREEN_BYTES == SSD_FRAME, "tessera_core.h: a frame of the SSD1322");
