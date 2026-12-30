@@ -56,6 +56,10 @@ jobs:
             make -C platform/family NAME="$(basename "$mk" .mk)" LIBDAISY_DIR="$GITHUB_WORKSPACE/libDaisy" 2>&1 | tail -20
             n=$(basename "$mk" .mk); test -f "platform/family/build/$n/${n}_daisy.bin"
           done
+      - name: Build the chooser and every firmware in its slot (platform/chooser)
+        run: |
+          make -C platform/chooser -j"$(nproc)" LIBDAISY_DIR="$GITHUB_WORKSPACE/libDaisy" 2>&1 | tee chooser.log | tail -15
+          test -f platform/chooser/build/andamento_all.bin
       - name: Memory report
         run: |
           {
@@ -64,5 +68,9 @@ jobs:
             sed -n '/Memory region/,/QSPIFLASH/p' daisy.log
             grep '^ITCM:' daisy.log
             sed -n '/^memcheck/,$p' daisy.log | grep '^memcheck\|^  '
+            echo '```'
+            echo '### The flash with every firmware (platform/chooser)'
+            echo '```'
+            sed -n '/^  0x9/p; /andamento_all.bin:/p' chooser.log
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
