@@ -44,6 +44,25 @@ ifneq ($(APP_TYPE),BOOT_QSPI)
 $(error platform/daisy: tessera_daisy.lds is the BOOT_QSPI memory map; other APP_TYPEs need their own)
 endif
 LDSCRIPT = tessera_daisy.lds
+# SLOT=andamento: linked to start at its slot in platform/chooser/slots.mk instead, for the chooser (platform/chooser:
+# every firmware in the flash at once), in build/slot/; `make SLOT=andamento program-dfu` writes that slot alone.
+# Without SLOT: at 0x90040000, where the bootloader starts it, as the one firmware on the Seed
+ifdef SLOT
+include ../chooser/slots.mk
+ifeq ($(SLOT_ORIGIN_$(SLOT)),)
+$(error platform/daisy: no slot $(SLOT) in platform/chooser/slots.mk)
+endif
+override BUILD_DIR = build/slot
+$(shell mkdir -p build)
+LDSCRIPT = $(BUILD_DIR)/slot.lds
+.DEFAULT_GOAL := all                    # (the rule below is not the goal)
+FLASH_ADDRESS = $(SLOT_ORIGIN_$(SLOT))
+$(BUILD_DIR)/slot.lds: tessera_daisy.lds ../chooser/slots.mk
+	@mkdir -p $(BUILD_DIR)
+	sed 's/ORIGIN = 0x90040000, LENGTH = 7936K/ORIGIN = $(SLOT_ORIGIN_$(SLOT)), LENGTH = $(SLOT_SIZE_$(SLOT))/' $< > $@
+	grep -q 'ORIGIN = $(SLOT_ORIGIN_$(SLOT)),' $@
+$(BUILD_DIR)/$(TARGET).elf: $(BUILD_DIR)/slot.lds
+endif
 
 SYSTEM_FILES_DIR = $(LIBDAISY_DIR)/core
 include $(SYSTEM_FILES_DIR)/Makefile

@@ -30,6 +30,8 @@
 #                 screens, the controls, lights, MIDI (tests/family_test.c); and a firmware's own, if it has them
 #                 (tests/family_<name>_test.c: Soft Wax's tempo, MIDI clock and pitch at 48 kHz); each one's flash kept on
 #                 the SD card (tests/family_save_test.c: a fresh card, the next power-on, no card, a damaged file)
+#   chooser       the power-on firmware chooser (platform/chooser/chooser.c): FIRMWARE.AND, which firmware starts, the
+#                 list (keys, DATA, empty slots), FUNC through the scan, its screens
 #   The screens' PNGs go to build/oled (tests/oled_render.py).
 # CORE at 48 kHz (Tessera's core and its tests, from the tessera/ submodule, with the tables made at MELODEE_FS=48000,
 # as platform/daisy/Makefile makes them; Andamento's own jobs above add platform/andamento/core_options.txt):
@@ -57,7 +59,7 @@ PARALLEL=${PARALLEL:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}
 QUIET=1
 PIL=0; python3 -c "import PIL" 2>/dev/null && PIL=1
 
-JOBS="oled_render and_keys and_home and_out and_ui and_mods and_pics and_master and_texture and_macro and_project and_files and_voice and_link and_scan and_din board_out daisy_core family
+JOBS="oled_render and_keys and_home and_out and_ui and_mods and_pics and_master and_texture and_macro and_project and_files and_voice and_link and_scan and_din board_out daisy_core family chooser
     regress fs_test gen_test chain_test entries_test planner_test split_test recipes_test
     pid_test cord_test help_pack_test tables_test mod_test mod_spread_test fm6_test drum_test chord_test"
 WANT=
@@ -154,6 +156,9 @@ job_family() { echo "== Andamento's family host: each FM-1 firmware in family/ (
         "$OUT/family_${name}_own" || fail "family_${name}_test"
     done
     pngs; }
+job_chooser() { echo "== Andamento's firmware chooser: FIRMWARE.AND, what starts at power-on, the list, FUNC held, its screens"
+    mkdir -p build/oled/ppm
+    build chooser chooser_test -O1 && { "$OUT/chooser" build/oled || fail "chooser"; } && pngs; }
 job_and_master() { echo "== Andamento master bus: MIX 0 bit-identical, bypass, compressor, release, makeup, tilt, determinism"
     build and_master and_master_test -O1 $AND && { "$OUT/and_master" || fail "and_master"; }; }
 job_and_texture() { echo "== Andamento texture engine: MIX 0 bit-identical, capture, FREEZE, DENS, AT_GRAINS bound, determinism"

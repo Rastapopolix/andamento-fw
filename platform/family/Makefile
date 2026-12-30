@@ -32,6 +32,25 @@ ifneq ($(APP_TYPE),BOOT_QSPI)
 $(error platform/family: tessera_daisy.lds is the BOOT_QSPI memory map; other APP_TYPEs need their own)
 endif
 LDSCRIPT = $(DAISY)/tessera_daisy.lds
+# SLOT=1: linked to start at this firmware's slot in platform/chooser/slots.mk instead, for the chooser (platform/chooser:
+# every firmware in the flash at once), in build/slot/<NAME>/; `make NAME=reel SLOT=1 program-dfu` writes that slot
+# alone. Without SLOT: at 0x90040000, where the bootloader starts it, as the one firmware on the Seed
+ifdef SLOT
+include ../chooser/slots.mk
+ifeq ($(SLOT_ORIGIN_$(NAME)),)
+$(error platform/family: no slot $(NAME) in platform/chooser/slots.mk)
+endif
+override BUILD_DIR = build/slot/$(NAME)
+$(shell mkdir -p build/slot)
+LDSCRIPT = $(BUILD_DIR)/slot.lds
+.DEFAULT_GOAL := all                    # (the rule below is not the goal)
+FLASH_ADDRESS = $(SLOT_ORIGIN_$(NAME))
+$(BUILD_DIR)/slot.lds: $(DAISY)/tessera_daisy.lds ../chooser/slots.mk
+	@mkdir -p $(BUILD_DIR)
+	sed 's/ORIGIN = 0x90040000, LENGTH = 7936K/ORIGIN = $(SLOT_ORIGIN_$(NAME)), LENGTH = $(SLOT_SIZE_$(NAME))/' $< > $@
+	grep -q 'ORIGIN = $(SLOT_ORIGIN_$(NAME)),' $@
+$(BUILD_DIR)/$(TARGET).elf: $(BUILD_DIR)/slot.lds
+endif
 
 SYSTEM_FILES_DIR = $(LIBDAISY_DIR)/core
 include $(SYSTEM_FILES_DIR)/Makefile

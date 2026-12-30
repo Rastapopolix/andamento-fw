@@ -38,7 +38,7 @@ tessera-notes `andamento/CORE_MIGRATION.md`.
 - **A core change goes to Tessera** (a PR there, behind an option if the FM-1 doesn't want it), then the pin moves
   here. Never edit files inside `tessera/` in this repo.
 - **This repo keeps what is Andamento's own:** the UI and pages (`platform/andamento/`), the board
-  (`platform/daisy/`), storage (the SD card: `and_card.h` / `and_card.c`, any firmware's files; `and_files.c`, the
+  (`platform/daisy/`, the power-on chooser `platform/chooser/`), storage (the SD card: `and_card.h` / `and_card.c`, any firmware's files; `and_files.c`, the
   projects; `platform/daisy/card.cpp`), the SDRAM extras, `web/andamento/`, its tests.
 - **One save format:** `.tsp` (`platform/andamento/and_project.c`), with Andamento's own settings in the XPID part
   (TSP 0xC3) as (pid, value) pairs; a new setting needs only its pid. IDs and part numbers are claimed in
@@ -51,13 +51,14 @@ tessera-notes `andamento/CORE_MIGRATION.md`.
 
 ```
 make -C platform/daisy LIBDAISY_DIR=/path/to/libDaisy   # the firmware; prints the memory report
+make -C platform/chooser LIBDAISY_DIR=/path/to/libDaisy # every firmware in its flash slot + the power-on chooser
 web/andamento/build.sh                                  # the browser prototype (needs Emscripten / emcc)
 web/andamento/build.sh --headers                        # only the generated headers (the host tests need them)
 ```
 
 Host tests: `tests/and_tests.sh` (about a minute): Andamento's own jobs (`oled_render and_keys and_home and_out
 and_ui and_mods and_pics and_master and_texture and_macro and_project and_files
-and_voice and_link and_scan and_din board_out daisy_core`) and the core's tests from `tessera/tests` at 48 kHz, among them the golden renders
+and_voice and_link and_scan and_din board_out daisy_core family chooser`) and the core's tests from `tessera/tests` at 48 kHz, among them the golden renders
 against `tests/golden_48k.txt`. No FM-1 package or JieLi SDK. `tests/and_tests.sh --list` names the jobs; name some to run only
 those; `GOLDEN_UPDATE=1 tests/and_tests.sh regress` only after an intended change of the sound (review the diff).
 Its header lists the core tests not yet ported to 48 kHz.
