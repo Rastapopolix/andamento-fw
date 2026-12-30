@@ -54,6 +54,10 @@ jobs:
         run: |
           make -C platform/bench LIBDAISY_DIR="$GITHUB_WORKSPACE/libDaisy" 2>&1 | tail -12
           test -f platform/bench/build/andamento_bench.bin
+      - uses: actions/upload-artifact@v4
+        with:
+          name: andamento-bench          # (the bench test's .bin, to flash without building: platform/bench/README.md)
+          path: platform/bench/build/andamento_bench.bin
       - name: Build the family firmwares (platform/family, one build each)
         run: |
           for mk in platform/family/*.mk; do
