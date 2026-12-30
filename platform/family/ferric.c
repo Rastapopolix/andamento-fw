@@ -12,8 +12,8 @@
  * USB HOST in the settings plugs the stand-in in and out (on at power-on, unlike the FM-1's: nothing else uses it here).
  *
  * Compiled with Ferric's tape.c wire.c synth.c ui.c, each its own unit (as web/build.sh builds them), so their names
- * never meet the board's. This first build writes nothing: the kept sector answers "no flash", which Ferric shows
- * when SAVE is tapped (new-firmware.md section 5: the first test build writes nothing). */
+ * never meet the board's. The kept sector is the FM-1's (0xF9000), on the SD card by the host (fam_core.c:
+ * FAMILY/FERRIC.SAV); with no card at power-on it answers "no flash", which Ferric shows when SAVE is tapped. */
 #include "fam.h"
 #include "ferric.h"
 #include "ui.h"
@@ -27,6 +27,7 @@ const fam_info_t fam_info = {
     "FERRIC",
     {{50, 58, 3}},
     {{0, 47, 0}, {108, 12, 52}},
+    {0xF9000u},
 };
 
 /* the stand-in tape: 5 minutes at 48 kHz, 28.8 MB of int16 (the browser's has 3 at 44.1). On the board in the SDRAM,
@@ -63,9 +64,10 @@ uint32_t fam_midi_take(uint32_t *pkt, uint32_t max)
     return n;
 }
 
-/* the kept sector (src/keep.c): none yet on Andamento (0: no flash, which Ferric shows) */
-int kp_read(uint8_t *b, uint32_t n) { (void)b, (void)n; return 0; }
-int kp_write(const uint8_t *b, uint32_t n) { (void)b, (void)n; return 0; }
+/* the kept sector (src/keep.c), the FM-1's (app/app.c KP_AT), on the card (fam.h): 0 no flash, which Ferric shows */
+#define KP_AT 0xF9000u
+int kp_read(uint8_t *b, uint32_t n) { return !fam_flash_read(KP_AT, b, n); }
+int kp_write(const uint8_t *b, uint32_t n) { return !fam_flash_erase(KP_AT) && !fam_flash_prog(KP_AT, b, n); }
 
 void fam_boot(float rate)
 {

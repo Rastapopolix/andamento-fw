@@ -4,17 +4,18 @@ Andamento on an Electrosmith Daisy Seed (STM32H750, 480 MHz Cortex-M7): Tessera'
 sequencer and generators with Andamento's panel, built with libDaisy, through the Seed's codec at 48 kHz. A bare Seed
 plays: over its own USB plug it is a MIDI device, and the page in the browser (`web/andamento`) is its panel (below).
 The panel's parts go on the pins below, a few at a time if you like: the two
-screens, the shift registers, MIDI on the jacks, four gates, a VOL pot. **None of those has run on a board yet**
-(2026-12-25). Projects save to and load from a microSD card (2026-12-30, below). Still to come: the CV DAC, the
-lights' driver. At power-on it
+screens, the shift registers, MIDI on the jacks, a VOL pot, and the main board's CV, gates and lights (rev A, below).
+**None of those has run on a board yet** (2026-12-30). Projects save to and load from a microSD card (2026-12-30,
+below). At power-on it
 plays a short figure until the first key, button, encoder or MIDI note, so a silent board is a wiring question.
 
 | File | What |
 | --- | --- |
 | `tessera_core.c` | the unity build of the portable core (the include list of `tests/hostsim.c`), with plain stand-ins for the FM-1's `fm1_*` names |
 | `tessera_core.h` | what `main.cpp` calls: init, one 32-frame block, the millisecond tick |
+| `board_out.h` | the arithmetic of the board's outputs, no hardware in it (`tests/board_out_test.c` checks it): the DAC8565's words, CV to code, the 74HCT595's byte, the lights' frame and its power cap, the power-fail warning |
 | `card.cpp` | the SD card for `platform/andamento/and_card.h`: libDaisy's SDMMC1 (4 bits, 25 MHz) and FatFs with long names |
-| `main.cpp` | libDaisy: the board, the codec at 48 kHz in blocks of 32 frames, the audio callback, the fast memories filled at boot, the LED, USB MIDI, the pins: the screens' SPI, the shift registers, MIDI on USART1, the gates |
+| `main.cpp` | libDaisy: the board, the codec at 48 kHz in blocks of 32 frames, the audio callback, the fast memories filled at boot, the LED, USB MIDI, the pins: the screens' SPI, the shift registers, MIDI on USART1, SPI6 to the CV DAC and the gates, the lights' timer and DMA |
 | `tessera_daisy.lds` | the memory map: libDaisy's QSPI one, with the audio path in ITCM and DTCM (below) |
 | `itcm_pick.py` | at build time, chooses the code that goes to ITCM, as much of the audio path as fits |
 | `memcheck.py` | after the link: fails on a section nothing would copy, and prints where the audio path landed |
@@ -118,11 +119,18 @@ different course at another rate, not from a number made for 44.1 kHz.
 | 35 | D28 | dial screen: chip-select |
 | 14, 15 | D13, D14 | MIDI out, MIDI in (31,250 baud) |
 | 22 | D15 / A0 | VOL pot, only in a build with `make BOARD_VOL=1` |
-| 25..28 | D18..D21 | gates, tracks 5..8 (3.3 V: a jack needs a buffer) |
+| 24 | D17 | the lights' data: the SK6812MINI-E chain (TIM3 channel 4) |
+| 25 | D18 | SPI6 MOSI: the CV DAC and the gates' 74HCT595 |
+| 27 | D20 | the 74HCT595's latch |
+| 28 | D21 | the VCF board's chip-select (held high: nothing there yet) |
+| 29 | D22 | SPI6 SCK |
+| 30 | D23 | the CV DAC's chip-select (its SYNC) |
 | 32, 33, 34 | D25, D26, D27 | shift registers: LOAD, CLK, DATA |
 
-Kept free: D11 / D12 (I2C, for ii), D16 (CV in), D22 / D23 (the Seed's DACs), D24 (gate in), D29 /
-D30 (a second USB).
+These follow the main board's pin plan, rev A (the andamento repo, `hardware/README.md`, 2026-12-30). **The gates
+moved** from D18..D21 (one GPIO each) to the 74HCT595 on SPI6, so that the DAC could have a bus of its own: a breadboard
+wired the old way needs the 595. Kept for what isn't written yet: D11 / D12 (I2C, for ii), D16 (CV in), D19 (clock in),
+D24 (gate in), D29 / D30 (the USB host port).
 
 A part that isn't there reads as idle, so one firmware does for a bare Seed and a full panel. The order the shift
 registers are wired in is `AND_SCAN_MAP` in `platform/andamento/and_scan.c`: chip 1 alone is two encoders, FUNC and PLAY.
@@ -131,6 +139,34 @@ Wiring, power and parts: tessera-notes `andamento/BREADBOARD.md`.
 **Once a millisecond** a timer (TIM5, the lowest priority) reads the shift registers and moves MIDI's bytes, so drawing
 a screen never costs a detent or a note. The main loop hands on what changed. MIDI uses the UART's own FIFOs, not
 libDaisy's DMA: at 1289a00, sending while its listener runs locks up (main.cpp says why).
+
+## CV, gates and lights
+
+**CV 1..4** (tracks' CV pairs, MIX's OUT page) go to a DAC8565: 16 bits, four channels, its own 2.5 V reference, then
+x 4.16 on the board, so 0..10.4 V at 1 V an octave, 0 V at C2. A 1 V step is about 6,301 codes. Each output has a
+calibration (its code at 0 V and its codes a volt, `cv_cal` in main.cpp); for now it's the circuit's nominal one, and
+the board test kit will measure each output at two points. **Gates 1..4** are bits 0..3 of the 74HCT595 (bit 4 CLOCK
+OUT, bits 5..7 the VCF board's mode; nothing sends those yet). Both are written once a millisecond from the panel's
+timer, not the main loop, so a save to the card never makes a note late. The 595 is written first thing at boot (it
+wakes holding anything), and the DAC's reference is switched to always on. The two chips share SPI6 but want different
+clock phases (the DAC reads on the falling edge, the 595 on the rising), so main.cpp changes the phase between them.
+
+**The lights:** 25 SK6812MINI-E in one chain on D17, in this order: keys 1..16 (1..8 the bottom row), GEN SOUND MOD FX
+PIECE MIX, REC PLAY STOP. The keys show the core's colours, the buttons the page's (amber, REC red, PLAY green, STOP
+white). TIM3 makes the 800 kHz bits and DMA1 stream 7 feeds it, a frame every 20 ms (0.75 ms on the wire). Every
+value is squared (LEDs are linear, the eye isn't) and scaled by `BO_LIGHT_LEVEL` (half, to settle with the panel in
+hand), and a frame that would draw more than 500 mA is dimmed as a whole.
+
+**Power-fail:** the comparator's PFAIL_N comes in on the panel's chip 7, input G. Low for 3 ms (once, until it has
+been high for half a second again) and the main loop calls `tessera_core_power_warn`, which writes `LAST.TSP` if
+AUTOSAVE is on, with about half a second of the supercap's charge to do it in. The lights go dark and the screens stop
+being drawn (they are on the side that goes dark anyway). A panel without chip 7, or with its G left open, reads as no
+warning.
+
+**What to check first on a board:** the 595's outputs low from power-on; each gate with a test note; the DAC's
+reference pin at 2.5 V and each CV at 0 V, 1 V and 10 V (then calibrate); SCK on a scope shows both phases; the
+lights' order and colours, and their bit timing (a 0 about 0.3 us high, a 1 about 0.6 us, 1.25 us a bit); the warning
+by pulling the USB-C lead with AUTOSAVE on, then LAST.TSP's time on a computer.
 
 ## The screens
 
@@ -163,10 +199,10 @@ project (and_card.c). The card is read and written from the main loop: a save ho
 the music is copied, a load while it is swapped in. `card.cpp` passes every byte through a 4 KB buffer in the AXI SRAM,
 because the SD's DMA can't reach the stack (DTCM) or the D2 SRAM. **Not yet run on a board** (2026-12-30): the first
 things to check are that a card mounts (PROJECTS lists, no NO SD in the header), the time a save takes, and whether
-the audio clicks while one is copied. No power-down warning is wired yet, so the autosave runs on its timer only.
+the audio clicks while one is copied. The autosave also runs at the power-fail warning (above).
 
 ## Next
 
-The plan is in the private notes (tessera-notes `andamento/DAISY_PORT.md`): the CV DAC, the lights, the demo projects
-on the card. On the board, the first number to read is the processor's load, average and peak, which
+The plan is in the private notes (tessera-notes `andamento/DAISY_PORT.md`): the clock and gate inputs, CV in, CLOCK
+OUT, the calibration saved on the card, the demo projects on the card. On the board, the first number to read is the processor's load, average and peak, which
 the page shows beside its buttons.

@@ -16,8 +16,8 @@ void tessera_core_tick_ms(void);        /* once a millisecond: Tessera's clock (
 /* the SD card (platform/andamento/and_files.c, over and_card.h's calls: card.cpp): the main loop, every time round. It
  * returns at once unless the panel asked for a save or a load, or the autosave is due; then it can take a while */
 void tessera_core_card_poll(void);
-void tessera_core_power_warn(void);     /* the power is about to go: LAST.TSP written now, if AUTOSAVE is on (no board
-                                         * warning wired yet) */
+void tessera_core_power_warn(void);     /* the power is about to go: LAST.TSP written now, if AUTOSAVE is on (main.cpp:
+                                         * the panel's chip 7 input G low; from the main loop) */
 
 /* the panel (platform/andamento/and_ui.c): from the main loop, never the audio callback. Encoders 0..7 the grid, 8
  * ENERGY; buttons and_ui.c's AB_*; keys 0..15 (bottom row 0..7); VOL 0..1023. The first input ends the start-up

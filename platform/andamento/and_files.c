@@ -258,7 +258,7 @@ static void and_files_poll(void)
     af_autosave(0);
 }
 
-/* the power is about to go (the platform's warning, when it has one): LAST written now, if AUTOSAVE is on */
+/* the power is about to go (the platform's warning: on the Seed, platform/daisy/main.cpp): LAST written now, if AUTOSAVE is on */
 static void and_files_power_warn(void) { af_autosave(1); }
 
 /* power-on: the card read at the first and_files_poll */

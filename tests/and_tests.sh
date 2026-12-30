@@ -17,16 +17,19 @@
 #   and_pics      the generators' pictures on GEN            and_master   the master bus (tilt EQ, compressor)
 #   and_texture   the texture engine                     and_macro    the MACRO engine (Plaits, C++: needs c++)
 #   and_project   the project (.tsp + XPID): new, round trip, Tessera's demos, unknown pids, clamping, refusals
+#   and_mods      MOD's MODS and MATRIX: a mod made by the encoders, FUNC's jumps, MODE THRESH CLOCK, the grid, YES
 #   and_files     projects on the SD card (a card in memory): names, a save a power cut can't half-write, PROJECTS's
 #                 LOAD / SAVE / AUTO, autosave OFF by default, LAST at power-on, the page's screens
 #   and_voice     the shared voice stage (tessera/firmware/src/vstage.c): filter types, CUT, RES, ENV, KEY, DRIVE, VEL
 #   and_link      the panel over USB MIDI, both ends: and_link.c, and the page's seed.js (needs Node)
 #   and_scan      the panel's shift registers: every input, bounce, fast turns, a panel part built
 #   and_din       MIDI on the jacks: running status, clock inside a message, SysEx, a full queue
+#   board_out     the board's CV DAC words, gate byte, lights and power-fail warning (platform/daisy/board_out.h)
 #   daisy_core    the Seed's own core with its own flags, played over USB: every track's sound, tracks 5..8 out
 #   family        each of Theo's FM-1 firmwares in family/ on Andamento's family host (platform/family): sound, both
 #                 screens, the controls, lights, MIDI (tests/family_test.c); and a firmware's own, if it has them
-#                 (tests/family_<name>_test.c: Soft Wax's tempo, MIDI clock and pitch at 48 kHz)
+#                 (tests/family_<name>_test.c: Soft Wax's tempo, MIDI clock and pitch at 48 kHz); each one's flash kept on
+#                 the SD card (tests/family_save_test.c: a fresh card, the next power-on, no card, a damaged file)
 #   chooser       the power-on firmware chooser (platform/chooser/chooser.c): FIRMWARE.AND, which firmware starts, the
 #                 list (keys, DATA, empty slots), FUNC through the scan, its screens
 #   The screens' PNGs go to build/oled (tests/oled_render.py).
@@ -56,7 +59,7 @@ PARALLEL=${PARALLEL:-$(getconf _NPROCESSORS_ONLN 2>/dev/null || echo 4)}
 QUIET=1
 PIL=0; python3 -c "import PIL" 2>/dev/null && PIL=1
 
-JOBS="oled_render and_keys and_home and_out and_ui and_pics and_master and_texture and_macro and_project and_files and_voice and_link and_scan and_din daisy_core family chooser
+JOBS="oled_render and_keys and_home and_out and_ui and_mods and_pics and_master and_texture and_macro and_project and_files and_voice and_link and_scan and_din board_out daisy_core family chooser
     regress fs_test gen_test chain_test entries_test planner_test split_test recipes_test
     pid_test cord_test help_pack_test tables_test mod_test mod_spread_test fm6_test drum_test chord_test"
 WANT=
@@ -109,6 +112,7 @@ job_and_keys() { echo "== Andamento keys: SCALE, CHROM, STEP, MUTE, their RGB li
 job_and_home() { J0=and_home_test screen_of "Andamento home: HOME and NO, DEPTH, the 8 lanes, ENERGY's arc FREE and planned, a rest"; }
 job_and_out() { J0=and_out_test screen_of "Andamento outputs: 8 tracks, SOUND, MIDI CH, CV / gate, STOP, MUTE, keys, MIX OUT, 1..4 unchanged"; }
 job_and_ui() { J0=and_ui_test screen_of "Andamento screens: the page and dial screens on every page, their layout, a setting turned"; }
+job_and_mods() { J0=and_mods_test screen_of "Andamento MODS and MATRIX: a mod made by the encoders, MODE, THRESH, CLOCK, the grid, YES between"; }
 job_and_files() { J0=and_files_test screen_of "Andamento projects on the SD card: names, cut-off saves, LOAD / SAVE / AUTO, autosave, power-on"; }
 job_and_pics() { J0=and_pics_test screen_of "Andamento pictures: every generator's on GEN, drawn and inside its rows"; }
 screen_of() {                                     # an and_*_test.c whose binary is the job's name
@@ -126,6 +130,8 @@ job_and_scan() { echo "== Andamento's shift registers: every input to its contro
     build and_scan and_scan_test -O1 $DAISY && { "$OUT/and_scan" || fail "and_scan"; }; }
 job_and_din() { echo "== Andamento MIDI on the jacks: in (running status, clock inside, SysEx), out (order, a full queue)"
     build and_din and_din_test -O1 $DAISY && { "$OUT/and_din" || fail "and_din"; }; }
+job_board_out() { echo "== Andamento's board outputs: the DAC8565's words, CV to code, the 595's byte, the lights, the power-fail warning"
+    build board_out board_out_test -O1 -Wall && { "$OUT/board_out" || fail "board_out"; }; }
 job_daisy_core() { echo "== the Seed's core on the PC: the figure, tracks 1..4 from the page's keys and MIDI, tracks 5..8 out"
     build daisy_core daisy_core_test -O1 -w -Ibuild/andamento/gen -I$T/firmware/src -I$T/platform/core -Iplatform/daisy $OPTS -DMELODEE_USB_HOST=0 -DMELODEE_USB_AUDIO=0 -DMELODEE_ACCESS=0 -DMELODEE_LOOK=1 -DMELODEE_FM6=1 -DMELODEE_PHYS=1 && { "$OUT/daisy_core" || fail "daisy_core"; }; }
 job_family() { echo "== Andamento's family host: each FM-1 firmware in family/ (platform/family/<name>.mk), its sound, screens, controls"
@@ -138,6 +144,12 @@ job_family() { echo "== Andamento's family host: each FM-1 firmware in family/ (
         $CC -O1 -w -Iplatform/family -Iplatform/daisy $(for i in $inc; do printf -- "-I%s " "$i"; done) -o "$OUT/family_$name" tests/family_test.c "platform/family/$name.c" $src -lm \
             || { fail "compile family $name"; continue; }
         "$OUT/family_$name" build/oled || fail "family $name"
+        # its flash on the SD card: a fresh card, the same card at the next power-on, no card, a damaged file
+        $CC -O1 -w -Iplatform/family -Iplatform/daisy $(for i in $inc; do printf -- "-I%s " "$i"; done) -o "$OUT/family_${name}_save" tests/family_save_test.c "platform/family/$name.c" $src -lm \
+            || { fail "compile family_save $name"; continue; }
+        for ph in first again none damaged; do
+            "$OUT/family_${name}_save" $ph "$OUT/family_${name}.sav" || fail "family_save $name $ph"
+        done
         [ -f "tests/family_${name}_test.c" ] || continue      # (a firmware's own checks on the host: its tempo, its pitch)
         $CC -O1 -w -Iplatform/family -Iplatform/daisy $(for i in $inc; do printf -- "-I%s " "$i"; done) -o "$OUT/family_${name}_own" "tests/family_${name}_test.c" $src -lm \
             || { fail "compile family_${name}_test"; continue; }
