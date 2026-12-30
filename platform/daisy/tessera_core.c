@@ -6,7 +6,7 @@
  * the mixer, the sequencer, the generators and the projects, with the FM-1's UI built in but never run), built with
  * Andamento's options (platform/daisy/Makefile; the host builds read platform/andamento/core_options.txt), and
  * Andamento's panel UI (platform/andamento/and_ui.c, with tracks 5..8, the master bus and the
- * texture engine). No storage yet. main.cpp hands this file one block of CTL samples at a time from libDaisy's
+ * texture engine), and its projects on the SD card (and_files.c, over card.cpp). main.cpp hands this file one block of CTL samples at a time from libDaisy's
  * audio callback, the panel's inputs as they come, and asks for the screens about 30 times a second. Until the first
  * input from the panel, a short figure plays on track 1, so the board makes sound on day one with nothing wired.
  *
@@ -56,6 +56,10 @@ static inline __attribute__((always_inline)) void daisy_irq_on(void)
 #define AND_SDRAM __attribute__((section(".sdram_bss")))   /* the texture engine's 2 s capture (and_texture.c) */
 #endif
 #include "../andamento/and_ui.c"                  /* Andamento's panel: the two screens, encoders, keys (and its parts) */
+#ifndef __arm__
+#include "../andamento/and_card_ram.c"            /* (tests/daisy_core_test.c on the PC: a card in memory; the board's is
+                                                   * card.cpp) */
+#endif
 
 #include "../andamento/and_link.c"                /* .. and over USB MIDI, to the page in the browser */
 
@@ -101,6 +105,8 @@ void tessera_core_init(void)
     and_out_init();                              /* the tracks' outputs, tracks 5..8's start (and_out.c) */
     and_texture_init();                          /* the texture engine (and_texture.c) */
     and_project_new();                           /* the instrument at power-on: every track's sound, scale and sends */
+    and_files_boot();                            /* (the card: SETTINGS.AND, and LAST if AUTOSAVE is on, at the first
+                                                  * tessera_core_card_poll) */
     daisy_frame = 0;
     daisy_demo = 1;
 }
@@ -129,6 +135,10 @@ void tessera_core_tick_ms(void)
 {
     fm1_ms++;
 }
+
+/* the SD card's work (and_files.c): a save or load the panel asked for, the autosave, the settings */
+void tessera_core_card_poll(void) { and_files_poll(); }
+void tessera_core_power_warn(void) { and_files_power_warn(); }
 
 _Static_assert(TESSERA_SCREEN_BYTES == SSD_FRAME, "tessera_core.h: a frame of the SSD1322");
 

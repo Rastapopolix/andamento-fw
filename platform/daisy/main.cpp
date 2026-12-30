@@ -9,7 +9,7 @@
 //
 // The parts on the pins below can be added one at a time: a part that isn't there reads as idle or hears nothing, so
 // the same firmware runs on a bare Seed and on the full panel. None of it has run on a board yet (2026-12-25).
-// Left for later: the CV DAC (its part isn't chosen), the lights' driver, projects on the SD card.
+// Projects go on the SD card (card.cpp, on D1..D6). Left for later: the CV DAC (its part isn't chosen), the lights' driver.
 // Where things live (tessera_daisy.lds): the audio path's code in ITCM, its tables and state in DTCM, the rest
 // of the data in the AXI SRAM, DMA buffers in RAM_D2_DMA, long buffers (later) in the SDRAM.
 #include "daisy_seed.h"
@@ -434,6 +434,8 @@ int main(void)
             load_report();
         }
         usb_send(now);
+        tessera_core_card_poll();        // (a save or load asked for, the autosave: can take tens of ms; the audio, the
+                                         // panel's timer and USB go on under it, and the clock above catches up)
         led.Write((now / 500u) & 1u);    // alive: a slow blink
     }
 }
