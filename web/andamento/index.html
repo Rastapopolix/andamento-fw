@@ -197,14 +197,19 @@ function encoder(i, x, y, size, name, ly) {
   // go of the push first, so dragging turns it plainly (the track's level)
   const dataUp = () => { if (d.classList.contains("pushed")) { d.classList.remove("pushed"); send({ type: "dataPush", down: 0 }); } };
   d.addEventListener("pointerdown", (e) => {
-    d.setPointerCapture(e.pointerId); drag = { y: e.clientY, acc: 0, moved: false }; e.preventDefault();
+    d.setPointerCapture(e.pointerId); drag = { y: e.clientY, y0: e.clientY, acc: 0, t: e.timeStamp, v: 0, moved: false }; e.preventDefault();
     if (i === 10) { d.classList.add("pushed"); send({ type: "dataPush", down: 1 }); }
   });
   d.addEventListener("pointermove", (e) => {
     if (!drag) return;
-    const dy = drag.y - e.clientY; drag.y = e.clientY; drag.acc += dy;
-    const n = Math.trunc(drag.acc / 6);
-    if (n) { drag.acc -= n * 6; drag.moved = true; if (i === 10) dataUp(); turn(n); }
+    const dy = drag.y - e.clientY, fine = e.shiftKey || e.pointerType === "touch"; drag.y = e.clientY;
+    // the mouse: a detent every 3 px, and up to 2.5 times as many in a quick drag, so a long range is a hand's width (Theo, 2026-12-31,
+    // as the FM-1 firmwares' simulators); Shift: every 8, fine. A finger: every 6. The first turn after 6 px, as before: less is a push
+    drag.v += (Math.abs(dy) / Math.max(4, e.timeStamp - drag.t) - drag.v) * .3; drag.t = e.timeStamp;   // px a ms
+    drag.acc += fine ? dy / (e.shiftKey ? 8 : 6) : dy / 3 * (1 + 1.5 * Math.max(0, Math.min(1, (drag.v - .25) / .75)));
+    if (!drag.moved && Math.abs(drag.y - drag.y0) < 6) return;
+    const n = Math.trunc(drag.acc);
+    if (n) { drag.acc -= n; drag.moved = true; if (i === 10) dataUp(); turn(n); }
   });
   d.addEventListener("pointerup", () => {
     if (i === 10) dataUp();
